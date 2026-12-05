@@ -214,7 +214,9 @@ def _combined_drift(cp, daily, profile, cfg):
     )
 
 
-def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
+def _pattern_break(cp, daily, profiles, as_of, config, adjustment):
+    cfg = config["pattern_monitor"]
+    cusum_cfg = config["detectors"]["client_drift"]
     recent = deque(maxlen=cfg["watch_lookback"])
     state = "active"
     cusum = 0.0
@@ -224,6 +226,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
     scheduled = None
     interval = None
     catch_up = False
+    rearm_on = None
 
     def observe(date, z, tx_ids, driver, previous, expected):
         nonlocal state, cusum, contributing
@@ -270,6 +273,13 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
         previous = daily.index[i - 1]
         terminal = i == len(daily)
         date = as_of if terminal else daily.index[i]
+        if rearm_on is not None:
+            if date <= rearm_on:
+                continue
+            rearm_on = None
+            state, scheduled, cusum = "active", None, 0.0
+            catch_up = False
+            recent.clear()
         next_interval = (adjustment["interval_days"] if adjustment and
                          previous >= pd.Timestamp(adjustment["from_date"]) else None)
         if next_interval != interval:
@@ -295,18 +305,23 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
                 break
             edge = observe(expected + grace, cfg["missing_payment_sigma"], [], "missing", previous, expected)
             if edge:
-                return edge
+                rearm_on = _audit_follow_up(edge, daily, config)
+                if rearm_on is None:
+                    return edge
+                break
             skipped = True
             expected = next_expected
             next_expected = profile.expected_date(expected, interval)
-        if not terminal:
+        if not terminal and rearm_on is None:
             row = daily.iloc[i]
             time_z = 0.0 if catch_up else (date - expected) / DAY / profile.sigma_interval
             amount_z = (row.amount - profile.median_amount) / profile.sigma_amount
             driver, z = ("timing", time_z) if abs(time_z) >= abs(amount_z) else ("amount", amount_z)
             edge = observe(date, z, row.ids, driver, previous, expected)
             if edge:
-                return edge
+                rearm_on = _audit_follow_up(edge, daily, config)
+                if rearm_on is None:
+                    return edge
             scheduled = profile.expected_date(date, interval) if skipped else next_expected
             catch_up = next_is_regular
     return None
@@ -346,25 +361,23 @@ def _follow_up(edge, daily, limit, watch_z, drift_z, after=None):
     return confirmed.tolist(), future
 
 
-def _screen_edges(edges, daily, config):
-    eligible = []
+def _audit_follow_up(edge, daily, config):
     monitor = config["pattern_monitor"]
-    for edge in edges:
-        if edge["amount_at_stake"] < config["min_amount_at_stake"]:
-            continue
-        if edge["type"] in {"pattern_break", "client_drift"}:
-            continued, future = _follow_up(edge, daily, monitor["watch_deviations"], monitor["watch_z"],
-                                           config["detectors"]["client_drift"]["follow_up_drift_z"])
-            if continued and not all(continued):
-                continue
-            if continued:
-                ids = future["ids"].sum()
-                edge["stats"]["follow_up_ids"] = ids
-                edge["stats"]["follow_up_through"] = future.index[-1].date().isoformat()
-                edge["source_tx_ids"] = list(dict.fromkeys([*edge["source_tx_ids"], *ids]))
-        eligible.append(edge)
+    continued, future = _follow_up(edge, daily, monitor["watch_deviations"], monitor["watch_z"],
+                                   config["detectors"]["client_drift"]["follow_up_drift_z"])
+    if False in continued:
+        return future.index[continued.index(False)]
+    if continued:
+        ids = future["ids"].sum()
+        edge["stats"]["follow_up_ids"] = ids
+        edge["stats"]["follow_up_through"] = future.index[-1].date().isoformat()
+        edge["source_tx_ids"] = list(dict.fromkeys([*edge["source_tx_ids"], *ids]))
+    return None
 
-    return eligible
+
+def _screen_edges(edges, daily, config):
+    return [edge for edge in edges if edge["amount_at_stake"] >= config["min_amount_at_stake"]
+            and (edge["type"] != "client_drift" or _audit_follow_up(edge, daily, config) is None)]
 
 
 def _same_change(pattern, primary):
@@ -499,8 +512,7 @@ def _detect(frame, config, intervals):
         profiles[None] = profile
         flows[cp, outflow] = daily
         latest_profiles[cp, outflow] = profile
-        found = [_pattern_break(cp, daily, profiles, as_of, config["pattern_monitor"],
-                                detectors["client_drift"], intervals.get(cp))]
+        found = [_pattern_break(cp, daily, profiles, as_of, config, intervals.get(cp))]
         if outflow:
             found.extend(_duplicates(cp, group, cfg, detectors["duplicate"]))
             date = daily.index[-1]

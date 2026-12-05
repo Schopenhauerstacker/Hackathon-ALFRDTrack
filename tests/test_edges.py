@@ -183,6 +183,14 @@ def test_pattern_follow_up_keeps_a_persistent_earlier_schedule(dataset):
     assert edge["stats"]["follow_up_ids"] == ["tx6", "tx7"]
 
 
+def test_pattern_rearms_after_temporary_change_and_reports_later_retirement(dataset):
+    amounts = [100, 100, 100, 100, 120, 120, 100, 100, 150, 150, 150, 150]
+    dataset(("payer", [(i * 7, amount) for i, amount in enumerate(amounts)]))
+    edge, = _of_type("pattern_break")
+    assert edge["stats"]["observed_through"] == "2026-03-05"
+    assert edge["stats"]["follow_up_ids"] == ["tx10", "tx11"]
+
+
 def test_combined_drift_requires_several_subthreshold_signals(dataset):
     baseline = [(day, -100) for day in (0, 7, 14, 21)]
     dataset(("combined", baseline + [(30, -105)]),
