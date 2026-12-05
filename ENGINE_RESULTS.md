@@ -45,7 +45,7 @@ Meridian (785 kg/$7,850), September Altiplano (520 kg/$4,550) and October
 Altiplano (600 kg/$5,400). The emails imply the same unit rates. This audit
 uses the itemized PDFs for quantities: they reconcile to the bank debits at
 roughly £0.754–£0.758/USD, whereas the smaller email totals would imply roughly
-£1.22–£1.45/USD for those three payments. The supplied emails do not contain
+£1.39–£1.45/USD for those three payments. The supplied emails do not contain
 attachments to resolve the discrepancy independently.
 
 - **Meridian: volume.** From October to November settlement, the payment rose
@@ -119,13 +119,16 @@ frequency z-scores; merging the evidence does not add a second stake.
 | Price increase (bank outflow proxy) | 3 / 4 |
 | Verified unit-price increase | 0 / 0 |
 | Client drift | 3 / 4 |
-| Pattern break | 8 / 13 |
+| Pattern break | 7 / 14 |
 | Duplicate, combined drift, cash-chain risk | 0 / 0 each |
 
-**Ranked stake: £9,335.82 across nine edges.** The one unranked edge adds
-£2,591.89 of separately disclosed stake, for **£11,927.71** including it.
+**Ranked stake: £8,662.70 across eight edges.** The one unranked edge adds
+£2,591.89 of separately disclosed stake, for **£11,254.59** including it.
 These are sums of modeled alert stakes, not losses or savings. Pattern
 breaks and client drift for the same payer can describe different episodes.
+Timing follow-up advances past missed slots without treating later on-schedule
+payments as late. This removed the HMRC pattern alert: the two VAT outflows
+are separate from the continuing monthly £673.12 PAYE/NIC payments.
 
 ### `python -m src.edges` (ranked)
 
@@ -143,35 +146,30 @@ client_drift | tulse hill roost | EV £734.74 | stake £979.65 | p=0.75
   The receipt on 2026-10-12 arrived 19 days after the baseline schedule.
   The late-payment CUSUM reached 5.52; the typical receipt is £979.65.
   Source IDs: lar-bank-202607-0055, lar-bank-202608-0004, lar-bank-202608-0049, lar-bank-202609-0012, lar-bank-202609-0056, lar-bank-202610-0021, lar-bank-202611-0010, lar-bank-202611-0052
-pattern_break | pilgrim coffee house | EV £726.15 | stake £1,180.00 | p=0.62
-  The payment on 2026-07-29 deviated by 6.39 effective standard deviations.
-  The pattern retired after 2 recent watch deviations with CUSUM 10.40.
-  The baseline was £1180.00 every 14 days.
-  Source IDs: lar-bank-202606-0003, lar-bank-202606-0037, lar-bank-202607-0003, lar-bank-202607-0043, lar-bank-202607-0062, lar-bank-202608-0041, lar-bank-202609-0002
 client_drift | little fern | EV £688.35 | stake £917.80 | p=0.75
   The receipt on 2026-10-09 arrived 7 days after the baseline schedule.
   The late-payment CUSUM reached 4.40; the typical receipt is £917.80.
   Source IDs: lar-bank-202608-0003, lar-bank-202608-0044, lar-bank-202609-0010, lar-bank-202609-0046, lar-bank-202610-0015, lar-bank-202611-0004, lar-bank-202611-0055
-pattern_break | tulse hill roost | EV £583.63 | stake £948.40 | p=0.62
+pattern_break | pilgrim coffee house | EV £590.00 | stake £1,180.00 | p=0.50
+  The payment on 2026-07-29 deviated by 6.39 effective standard deviations.
+  The pattern retired after 2 recent watch deviations with CUSUM 10.40.
+  The baseline was £1180.00 every 14 days.
+  Source IDs: lar-bank-202606-0003, lar-bank-202606-0037, lar-bank-202607-0003, lar-bank-202607-0043, lar-bank-202607-0062, lar-bank-202608-0041, lar-bank-202609-0002
+pattern_break | tulse hill roost | EV £474.20 | stake £948.40 | p=0.50
   The payment on 2026-08-24 deviated by 14.00 effective standard deviations.
   The pattern retired after 2 recent watch deviations with CUSUM 27.00.
   The baseline was £948.40 every 21 days.
   Source IDs: lar-bank-202606-0018, lar-bank-202607-0014, lar-bank-202607-0055, lar-bank-202608-0004, lar-bank-202608-0049, lar-bank-202609-0012, lar-bank-202609-0056
-pattern_break | little fern | EV £541.54 | stake £880.00 | p=0.62
+pattern_break | little fern | EV £440.00 | stake £880.00 | p=0.50
   The payment on 2026-08-19 deviated by 5.40 effective standard deviations.
   The pattern retired after 2 recent watch deviations with CUSUM 7.77.
   The baseline was £880.00 every 19 days.
   Source IDs: lar-bank-202606-0014, lar-bank-202607-0008, lar-bank-202607-0044, lar-bank-202608-0003, lar-bank-202608-0044, lar-bank-202609-0010, lar-bank-202609-0046
-pattern_break | camberwell corner cafe | EV £523.08 | stake £850.00 | p=0.62
+pattern_break | camberwell corner cafe | EV £425.00 | stake £850.00 | p=0.50
   The payment on 2026-08-26 deviated by 6.74 effective standard deviations.
   The pattern retired after 2 recent watch deviations with CUSUM 13.16.
   The baseline was £850.00 every 20 days.
   Source IDs: lar-bank-202606-0024, lar-bank-202607-0015, lar-bank-202607-0056, lar-bank-202608-0013, lar-bank-202608-0055, lar-bank-202609-0018, lar-bank-202609-0061
-pattern_break | hmrc | EV £414.23 | stake £673.12 | p=0.62
-  The payment on 2026-09-22 deviated by 3.15 effective standard deviations.
-  The pattern retired after 2 recent watch deviations with CUSUM 4.32.
-  The baseline was £673.12 every 15 days.
-  Source IDs: lar-bank-202606-0032, lar-bank-202607-0026, lar-bank-202607-0051, lar-bank-202608-0051, lar-bank-202609-0054, lar-bank-202610-0023, lar-bank-202610-0046
 ```
 
 ### Unranked: insufficient data
