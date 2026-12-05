@@ -10,11 +10,15 @@ nor daily averages are used in the contract forecast.
 - Input: `starter/data/bank_lines.jsonl`, filtered to 389 Larkhall GBP transactions
   from 2026-06-01 through 2026-11-30. The loader preserves the supplied IDs and
   source rows and strips trailing invoice references from counterparty names.
-  None of the 389 rows has a running balance, including nested fields. The
-  keys are `amount`, `amount_gbp`, `client`, `counterparty`, `currency`,
-  `date`, `description`, `documents`, `id`, `source` (`file` and `row`),
-  and `type`. `forecast.start_balance` remains null; no value was estimated.
-  The existing zero-based reconstruction makes absolute balances illustrative.
+  The JSONL omits running balances, but the raw bank exports include them.
+  `keane-keith-pack/worked-examples/larkhall/bank/2026-06.csv`, row 2
+  (`lar-bank-202606-0002`, 2026-06-01), shows £2,160.66 after a £2,200.00
+  debit. The balance before that debit was therefore £4,360.66, which is
+  the configured `forecast.start_balance`. Reconciliation from that anchor
+  matches all 389 running balances and the £20,779.62 close on 2026-11-30.
+  The checked-in chart and absolute-balance examples below are from the earlier
+  zero-opening-balance run. The new anchor adds £4,360.66 to balance levels;
+  it does not change forecast errors or skill against flat balance.
 - The existing config yields eight 56-day training / 14-day test folds stepped
   every 14 days, plus a separate final 14-day holdout. September onward is
   included; November 16 appears only in the holdout training window, not as a

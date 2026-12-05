@@ -330,6 +330,7 @@ def test_idle_cash_ladder_on_flat_balance(monkeypatch, config, balance, investab
     fold_minima = [1_001, 1_000, 1_200]
     folds = [SimpleNamespace(balances=pd.DataFrame({"balance": [low, 1_500]})) for low in fold_minima]
     monkeypatch.setattr(backtest, "_recurring_backtest", lambda *_: ({"mean": {"mae_7d": 500}}, folds))
+    config["forecast"]["start_balance"] = None
     config["forecast"]["buffer"] = 200
     config["cash_optimization"].update(rate=0.05, k=2)
 

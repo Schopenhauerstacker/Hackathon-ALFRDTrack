@@ -33,7 +33,7 @@ agent:
   ask_confidence_max: 0.85
 
 forecast:
-  start_balance: null          # null = use last known balance from data
+  start_balance: 4360.66       # GBP before the first Larkhall bank transaction
   buffer: null                 # null = 0.5 * average monthly outflow
   horizon_days: 60
 
