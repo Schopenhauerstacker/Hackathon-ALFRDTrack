@@ -98,6 +98,11 @@ def test_single_skipped_week_does_not_shift_future_due_dates(dataset):
     assert not _of_type("pattern_break")
 
 
+def test_late_catch_up_and_regular_payment_are_not_two_deviations(dataset):
+    dataset(("subscription", [(day, -100) for day in (0, 7, 14, 21, 35, 36, 42, 49)]))
+    assert not _of_type("pattern_break")
+
+
 def test_fixed_amount_subscription_has_nonzero_sigma_floors(dataset):
     dataset(("subscription", [(0, -100), (7, -100), (14, -100), (21, -100), (28, -106)]))
     edge, = _of_type("price_increase")

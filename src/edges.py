@@ -176,6 +176,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
     profile = None
     scheduled = None
     interval = None
+    catch_up = False
 
     def observe(date, z, tx_ids, missing, previous):
         nonlocal state, cusum, contributing
@@ -223,6 +224,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
         if next_interval != interval:
             interval = next_interval
             state, scheduled, cusum = "active", None, 0.0
+            catch_up = False
             recent.clear()
         if state == "active" and not cusum:
             profile = profiles[None if terminal else date]
@@ -234,7 +236,12 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
         grace = cfg["missing_payment_sigma"] * profile.sigma_interval * DAY
         next_expected = profile.expected_date(expected, interval)
         skipped = False
+        # Two postings by the newer slot's deadline fill both slots, one of them late.
+        next_is_regular = (i + 1 < len(daily) and date >= next_expected and
+                           daily.index[i + 1] <= next_expected + grace)
         while date > expected + grace and (terminal or date >= next_expected):
+            if next_is_regular:
+                break
             edge = observe(expected + grace, cfg["missing_payment_sigma"], [], True, previous)
             if edge:
                 return edge
@@ -243,12 +250,13 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
             next_expected = profile.expected_date(expected, interval)
         if not terminal:
             row = daily.iloc[i]
-            time_z = (date - expected) / DAY / profile.sigma_interval
+            time_z = 0.0 if catch_up else (date - expected) / DAY / profile.sigma_interval
             amount_z = (row.amount - profile.median_amount) / profile.sigma_amount
             edge = observe(date, max((time_z, amount_z), key=abs), row.ids, False, previous)
             if edge:
                 return edge
             scheduled = profile.expected_date(date, interval) if skipped else next_expected
+            catch_up = next_is_regular
     return None
 
 
