@@ -130,6 +130,20 @@ def test_repeated_watch_deviations_retire_pattern(dataset):
     assert edge["stats"]["z_history"] == [2.5, 2.5]
 
 
+def test_noise_screen_merges_pattern_and_price_alerts_and_applies_amount_floor(dataset):
+    dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120), (28, -120)]),
+            ("small receipt", [(0, 40), (7, 40), (14, 40), (21, 80), (28, 80)]))
+    edge, = edges.get_edges()
+    assert edge["type"] == "price_increase"
+    assert edge["stats"]["merged_pattern_break"]["pattern_state"] == "retired"
+    assert {row["tx_id"] for row in edge["stats"]["source_rows"]} == set(edge["source_tx_ids"])
+
+
+def test_noise_screen_drops_drift_when_next_intervals_recover(dataset):
+    dataset(("client", [(day, 100) for day in (0, 7, 14, 21, 29, 37, 45, 52, 59)]))
+    assert not _of_type("client_drift")
+
+
 def test_feedback_persists_confirmation_and_removes_dismissed_edge(dataset):
     feedback_path = dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
     edge, = _of_type("price_increase")

@@ -1,5 +1,7 @@
 # All thresholds. Tune here, never in code.
 
+min_amount_at_stake: 100
+
 profiling:
   rolling_window_days: 42
   min_occurrences: 3
@@ -17,6 +19,7 @@ detectors:
   client_drift:
     cusum_delta: 0.5
     cusum_threshold: 4
+    follow_up_drift_z: 1
 
 pattern_monitor:
   sharp_break_z: 3

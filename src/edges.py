@@ -163,6 +163,7 @@ def _client_drift(cp, daily, profiles, cfg):
                     f"The receipt on {date.date()} arrived {delay:g} days after the baseline schedule.",
                     f"The late-payment CUSUM reached {cusum:.2f}; the typical receipt is £{profile.median_amount:.2f}.",
                 ], delay_days=float(delay), cusum=float(cusum), z_history=z_history.copy(),
+                observed_through=date.date().isoformat(),
             )
     return result
 
@@ -178,8 +179,9 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
     interval = None
     catch_up = False
 
-    def observe(date, z, tx_ids, missing, previous):
+    def observe(date, z, tx_ids, driver, previous):
         nonlocal state, cusum, contributing
+        missing = driver == "missing"
         recent.append((float(z), missing))
         ids.extend(tx_ids)
         cusum = max(0.0, cusum + abs(z) - cusum_cfg["cusum_delta"])
@@ -212,7 +214,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
             ], pattern_state=state, z_history=[value for value, _ in recent],
             cusum=float(cusum), missing_payments=sum(absent for _, absent in recent),
             observed_through=date.date().isoformat(), interval_override=interval,
-            interval_anchor=previous.date().isoformat(),
+            interval_anchor=previous.date().isoformat(), driver=driver, trigger_z=float(z),
         )
 
     for i in range(1, len(daily) + 1):
@@ -242,7 +244,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
         while date > expected + grace and (terminal or date >= next_expected):
             if next_is_regular:
                 break
-            edge = observe(expected + grace, cfg["missing_payment_sigma"], [], True, previous)
+            edge = observe(expected + grace, cfg["missing_payment_sigma"], [], "missing", previous)
             if edge:
                 return edge
             skipped = True
@@ -252,12 +254,70 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
             row = daily.iloc[i]
             time_z = 0.0 if catch_up else (date - expected) / DAY / profile.sigma_interval
             amount_z = (row.amount - profile.median_amount) / profile.sigma_amount
-            edge = observe(date, max((time_z, amount_z), key=abs), row.ids, False, previous)
+            driver, z = ("timing", time_z) if abs(time_z) >= abs(amount_z) else ("amount", amount_z)
+            edge = observe(date, z, row.ids, driver, previous)
             if edge:
                 return edge
             scheduled = profile.expected_date(date, interval) if skipped else next_expected
             catch_up = next_is_regular
     return None
+
+
+def _follow_up(edge, daily, limit, watch_z, drift_z):
+    stats = edge["stats"]
+    cutoff = pd.Timestamp(stats["observed_through"])
+    intervals = daily.index.to_series().diff() / DAY
+    future = daily.loc[daily.index > cutoff].head(limit)
+    timing_z = (intervals.reindex(future.index) - (
+        stats.get("interval_override") or stats["median_interval"]
+    )) / stats["sigma_eff_days"]
+    if edge["type"] == "client_drift":
+        confirmed = timing_z > drift_z
+    elif stats["driver"] == "missing":
+        confirmed = timing_z > watch_z
+    else:
+        z = timing_z if stats["driver"] == "timing" else (
+            (future["amount"] - stats["median_amount"]) / stats["sigma_eff_amount"]
+        )
+        confirmed = z * np.sign(stats["trigger_z"]) > watch_z
+    return confirmed.tolist(), [tx_id for ids in future["ids"] for tx_id in ids]
+
+
+def _screen_edges(edges, daily, config):
+    eligible = []
+    monitor = config["pattern_monitor"]
+    for edge in edges:
+        if edge["amount_at_stake"] < config["min_amount_at_stake"]:
+            continue
+        if edge["type"] in {"pattern_break", "client_drift"}:
+            continued, ids = _follow_up(edge, daily, monitor["watch_deviations"], monitor["watch_z"],
+                                        config["detectors"]["client_drift"]["follow_up_drift_z"])
+            if continued and not all(continued):
+                continue
+            if continued:
+                edge["stats"]["follow_up_ids"] = ids
+                edge["source_tx_ids"] = list(dict.fromkeys([*edge["source_tx_ids"], *ids]))
+        eligible.append(edge)
+
+    return eligible
+
+
+def _merge_pattern_breaks(edges):
+    primaries = {(edge["counterparty"], edge["stats"]["direction"]): edge for edge in edges
+                 if edge["type"] in {"client_drift", "price_increase"}}
+    visible = []
+    for edge in edges:
+        primary = primaries.get((edge["counterparty"], edge["stats"]["direction"]))
+        if edge["type"] != "pattern_break" or primary is None:
+            visible.append(edge)
+            continue
+        primary["stats"]["merged_pattern_break"] = edge["stats"]
+        primary["source_tx_ids"] = list(dict.fromkeys([*primary["source_tx_ids"], *edge["source_tx_ids"]]))
+        if "source_rows" in edge["stats"]:
+            rows = [*primary["stats"]["source_rows"], *edge["stats"]["source_rows"]]
+            primary["stats"]["source_rows"] = list({row["tx_id"]: row for row in rows}.values())
+        primary["explanation_facts"].append("The recurring payment pattern also retired.")
+    return visible
 
 
 def _detect(frame, config, intervals):
@@ -283,13 +343,16 @@ def _detect(frame, config, intervals):
         found = [_pattern_break(cp, daily, profiles, as_of, config["pattern_monitor"],
                                 detectors["client_drift"], intervals.get(cp))]
         if outflow:
-            edges.extend(_duplicates(cp, group, cfg, detectors["duplicate"]))
+            found.extend(_duplicates(cp, group, cfg, detectors["duplicate"]))
             date = daily.index[-1]
             found.append(_price_increase(cp, date, daily.iloc[-1], profiles[date],
                                          detectors["price_increase"]))
         else:
             found.append(_client_drift(cp, daily, profiles, detectors["client_drift"]))
-        edges.extend(edge for edge in found if edge is not None)
+        eligible = _screen_edges((edge for edge in found if edge is not None), daily, config)
+        for edge in eligible:
+            edge["stats"]["direction"] = "outflow" if outflow else "inflow"
+        edges.extend(eligible)
 
     if {"source_file", "source_row"} <= set(frame.columns):
         references = frame.set_index("tx_id")[["source_file", "source_row"]].to_dict("index")
@@ -318,7 +381,7 @@ def get_edges() -> list[dict]:
         verdict = feedback["verdicts"].get(edge["edge_id"], {}).get("verdict", "open")
         if verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
             visible.append({**edge, "status": verdict})
-    return sorted(visible, key=lambda edge: (-edge["expected_value"], edge["edge_id"]))
+    return sorted(_merge_pattern_breaks(visible), key=lambda edge: (-edge["expected_value"], edge["edge_id"]))
 
 
 def apply_feedback(edge_id: str, feedback: dict) -> dict:
