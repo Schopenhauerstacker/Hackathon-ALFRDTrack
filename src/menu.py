@@ -444,7 +444,10 @@ class Navigator:
     # ------------------------------------------------------------- forecast
 
     def _forecast_menu(self) -> dict:
+        hdr = (render.dim("  ⚠ forecast layer is mocked — Task B pending")
+               if tools.USING_MOCKS.get("forecast") else "")
         return self._menu("forecast", "Forecast & what-if", [
+
             ("forecast  — N-day balance path + sparkline",
              lambda: self._do_forecast()),
             ("simulate  — scenario what-if",
@@ -452,7 +455,7 @@ class Navigator:
                  if self.agent.current else "Nunhead Steam")),
             ("backtest  — walk-forward skill numbers",
              lambda: self.agent.backtest()),
-        ])
+        ], header=hdr)
 
     def _do_forecast(self) -> str:
         days = _prompt("  horizon days [60]: ", "60") or "60"

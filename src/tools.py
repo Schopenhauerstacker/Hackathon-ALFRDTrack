@@ -151,6 +151,9 @@ def draft_message(edge_id: str, tone: str = "whatsapp") -> dict:
     elif edge["type"] == "client_drift":
         q = "Anything changed with them, or do you want a payment reminder sent?"
         action = "I can draft a polite reminder referencing the 30-day terms."
+    elif edge["type"] == "cash_chain_risk":
+        q = "Want me to flag it to Fiona, or draft a heads-up about cover for the payment?"
+        action = "I can draft a note that this outflow depends on money still due in."
     else:
         q = "Do you know if the payment is on its way?"
         action = "I can draft a short check-in to send them."

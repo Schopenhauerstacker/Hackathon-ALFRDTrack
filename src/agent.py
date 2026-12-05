@@ -59,8 +59,10 @@ class Agent:
         total_ev = sum(e["expected_value"] for e in open_edges)
         bt = tools.backtest_summary()
         out = [render.briefing(total_ev, len(open_edges), bt)]
-        if tools.USING_MOCKS["edges"]:
-            out.append(render.dim("  (engine: mock data — Tasks A/B not merged yet)"))
+        mocked = [k for k, v in tools.USING_MOCKS.items() if v]
+        if mocked:
+            out.append(render.dim("  (mock: " + ", ".join(mocked)
+                                  + " — Task B pending)"))
         return "\n".join(out)
 
     # ------------------------------------------------------------ edges

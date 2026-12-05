@@ -135,13 +135,19 @@ def edge_card(edge: dict, ask_min: float, ask_max: float,
 
 
 def evidence_table(transactions) -> str:
+    has_ref = "source_file" in transactions.columns
     head = f"  {'tx_id':<24}{'date':<12}{'amount':>12}  description"
+    if has_ref:
+        head += "  source"
     rows = [head, "  " + "-" * (len(head) + 20)]
     for _, r in transactions.iterrows():
-        rows.append(
-            f"  {r['tx_id']:<24}{str(r['date'].date()):<12}"
-            f"{money(float(r['amount'])):>12}  {r['description']}"
-        )
+        line = (f"  {r['tx_id']:<24}{str(r['date'].date()):<12}"
+                f"{money(float(r['amount'])):>12}  {r['description']}")
+        if has_ref:
+            f, row = r.get("source_file"), r.get("source_row")
+            if f:
+                line += dim(f"  {f}:{row}" if row else f"  {f}")
+        rows.append(line)
     return "\n".join(rows)
 
 
