@@ -16,6 +16,13 @@ detectors:
     min_median_interval_days: 20
   price_increase:
     min_increase_pct: 0.05
+    verified_invoices:
+      meridian green coffee:
+        lar-bank-202610-0027: {reference: MGC-2026-0915, kg: 648, usd_per_kg: 10.00}
+        lar-bank-202611-0027: {reference: MGC-2026-1014, kg: 1500, usd_per_kg: 10.00}
+      altiplano coffee traders:
+        lar-bank-202610-0035: {reference: ACT-2026-0918, kg: 960, usd_per_kg: 8.75}
+        lar-bank-202611-0037: {reference: ACT-2026-1016, kg: 1140, usd_per_kg: 9.00}
   client_drift:
     cusum_delta: 0.5
     cusum_threshold: 4

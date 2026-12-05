@@ -34,7 +34,8 @@ def dataset(monkeypatch, tmp_path):
 
 
 def _of_type(kind):
-    return [edge for edge in edges.get_edges() if edge["type"] == kind]
+    ranked, insufficient = edges._edge_lists(edges.load_transactions(), edges._load_feedback())
+    return [edge for edge in (*ranked, *insufficient) if edge["type"] == kind]
 
 
 def test_duplicate_requires_a_break_from_historical_cadence(dataset):
@@ -65,8 +66,9 @@ def test_late_original_uses_preexisting_duplicate_cadence(dataset):
     assert duplicate["source_tx_ids"] == ["tx0", "tx1", "tx2", "tx3", "tx4"]
 
 
-def test_price_increase_is_annualized(dataset):
+def test_price_increase_is_annualized(dataset, monkeypatch):
     dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
+    monkeypatch.setattr(edges, "_calibrate", lambda *_: {"price_increase": (1, 2)})
     edge, = _of_type("price_increase")
     assert edge["amount_at_stake"] == pytest.approx(20 * 365 / 7)
     assert edge["expected_value"] == edge["amount_at_stake"] * edge["probability"]
@@ -151,10 +153,41 @@ def test_repeated_watch_deviations_retire_pattern(dataset):
 def test_noise_screen_merges_pattern_and_price_alerts_and_applies_amount_floor(dataset):
     dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120), (28, -120)]),
             ("small receipt", [(0, 40), (7, 40), (14, 40), (21, 80), (28, 80)]))
-    edge, = edges.get_edges()
+    edge, = _of_type("price_increase")
+    assert not _of_type("pattern_break")
     assert edge["type"] == "price_increase"
     assert edge["stats"]["merged_pattern_break"]["pattern_state"] == "retired"
     assert {row["tx_id"] for row in edge["stats"]["source_rows"]} == set(edge["source_tx_ids"])
+
+
+def test_uncalibrated_edge_is_listed_separately_and_never_printed_with_zero_probability(dataset, capsys):
+    dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
+    assert edges.get_edges() == []
+    edge, = edges.get_insufficient_data_edges()
+    assert edge["calibration_status"] == "insufficient data"
+    assert "probability" not in edge and "expected_value" not in edge
+    edges.main([])
+    output = capsys.readouterr().out
+    assert "Unranked: insufficient data" in output
+    assert "price_increase | supplier" in output
+    assert "p=" not in output and "EV" not in output
+
+
+def test_observed_zero_hit_rate_is_still_ranked(dataset, monkeypatch):
+    dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
+    monkeypatch.setattr(edges, "_calibrate", lambda *_: {"price_increase": (0, 1)})
+    edge, = edges.get_edges()
+    assert edge["probability"] == 0
+    assert edges.get_insufficient_data_edges() == []
+
+
+def test_only_stripe_inflow_pattern_breaks_are_excluded(dataset):
+    payments = [(0, 100), (7, 100), (14, 100), (21, 105), (28, 105)]
+    dataset(("stripe", payments + [(day, -amount) for day, amount in payments]),
+            ("other", payments))
+    assert {(edge["counterparty"], edge["stats"]["direction"]) for edge in _of_type("pattern_break")} == {
+        ("stripe", "outflow"), ("other", "inflow"),
+    }
 
 
 @pytest.mark.parametrize(("kind", "driver", "z", "day"), [
@@ -284,17 +317,28 @@ def test_larkhall_edges_trace_exact_source_rows_and_have_no_duplicates(monkeypat
     assert pitch["amount"].eq(-45).all() and pitch["date"].diff().dropna().eq(pd.Timedelta(days=7)).all()
 
     monkeypatch.setattr(edges, "FEEDBACK_PATH", tmp_path / "feedback.json")
-    result = edges.get_edges()
+    ranked, insufficient = edges._edge_lists(frame, edges._empty_feedback())
+    result = ranked + insufficient
     kinds = {edge["type"] for edge in result}
     assert {"price_increase", "client_drift", "pattern_break"} <= kinds
     assert "duplicate" not in kinds
-    values = [edge["expected_value"] for edge in result]
+    values = [edge["expected_value"] for edge in ranked]
     assert values == sorted(values, reverse=True)
     for edge in result:
-        assert 0 <= edge["probability"] <= 1 and 2 <= len(edge["explanation_facts"]) <= 4
+        if edge in ranked:
+            assert 0 <= edge["probability"] <= 1
+        else:
+            assert edge["calibration_status"] == "insufficient data"
+        assert 2 <= len(edge["explanation_facts"]) <= 4
         assert edge["stats"]["source_rows"] == [
             {"tx_id": tx_id, **rows[tx_id]["source"]} for tx_id in edge["source_tx_ids"]
         ]
+    assert not any(edge["counterparty"] in {"meridian green coffee", "stripe"} for edge in result)
+    altiplano, = [edge for edge in result if edge["counterparty"] == "altiplano coffee traders"]
+    assert altiplano in insufficient and altiplano["type"] == "price_increase"
+    assert altiplano["amount_at_stake"] == pytest.approx(2591.89)
+    assert altiplano["stats"]["merged_combined_drift"]["combined_score"] > 5
+    assert "lar-bank-202608-0040" in altiplano["source_tx_ids"]
 
 
 def test_generalization_uses_exact_client_and_isolated_source_rows():
@@ -317,9 +361,9 @@ def test_pdf_source_locations_survive_loader_and_edge_output():
     assert references["car-bank-202609-p1l01"] == {
         "file": "clients/carter/bank/2026-09.pdf", "page": 1, "line": 1,
     }
-    ranked = edges._rank_edges(frame, edges._empty_feedback())
-    assert ranked
-    for edge in ranked:
+    ranked, insufficient = edges._edge_lists(frame, edges._empty_feedback())
+    assert ranked or insufficient
+    for edge in ranked + insufficient:
         assert edge["stats"]["source_rows"] == [
             {"tx_id": tx_id, **references[tx_id]} for tx_id in edge["source_tx_ids"]
         ]

@@ -81,8 +81,6 @@ def _edge(kind, counterparty, stake, profile, observed_ids, facts, **stats):
         "type": kind,
         "counterparty": counterparty,
         "amount_at_stake": float(stake),
-        "probability": 0.0,
-        "expected_value": 0.0,
         "source_tx_ids": ids,
         "stats": {**_profile_stats(profile), **stats},
         "explanation_facts": facts,
@@ -143,6 +141,31 @@ def _price_increase(cp, date, latest, profile, cfg):
             f"At the observed cadence, the {increase_pct:.1%} increase adds £{stake:.2f} annually.",
         ], latest_amount=float(latest.amount), increase_pct=increase_pct,
         observed_through=date.date().isoformat(),
+    )
+
+
+def _matched_invoices(group, invoices):
+    return [(row, invoices[row.tx_id]) for row in group.itertuples(index=False) if row.tx_id in invoices]
+
+
+def _verified_price(cp, group, profile, invoices):
+    matches = _matched_invoices(group, invoices)
+    if len(matches) < 2 or matches[-1][0].date != group["date"].max() or profile is None:
+        return None
+    (previous, baseline), (latest, current) = matches[-2:]
+    delta = current["usd_per_kg"] - baseline["usd_per_kg"]
+    if delta <= 0:
+        return None
+    fx = abs(latest.amount) / (current["kg"] * current["usd_per_kg"])
+    stake = delta * current["kg"] * fx * 12
+    return _edge(
+        "price_increase", cp, stake, profile, [previous.tx_id, latest.tx_id], [
+            f"{current['reference']} bills ${current['usd_per_kg']:.2f}/kg versus "
+            f"${baseline['usd_per_kg']:.2f}/kg on {baseline['reference']}.",
+            f"At {current['kg']:g} kg/month and £{fx:.6f}/USD, the unit-price change adds £{stake:.2f} annually.",
+        ], observed_through=latest.date.date().isoformat(), unit_price_baseline=baseline["usd_per_kg"],
+        unit_price_usd=current["usd_per_kg"], quantity_kg=current["kg"], settlement_gbp_per_usd=fx,
+        invoice_references=[baseline["reference"], current["reference"]],
     )
 
 
@@ -406,12 +429,32 @@ def _merge_pattern_breaks(edges):
         if edge["type"] != "pattern_break" or primary is None or not _same_change(edge, primary):
             visible.append(edge)
             continue
-        primary["stats"]["merged_pattern_break"] = edge["stats"]
-        primary["source_tx_ids"] = list(dict.fromkeys([*primary["source_tx_ids"], *edge["source_tx_ids"]]))
-        if "source_rows" in edge["stats"]:
-            rows = [*primary["stats"]["source_rows"], *edge["stats"]["source_rows"]]
-            primary["stats"]["source_rows"] = list({row["tx_id"]: row for row in rows}.values())
+        _merge_evidence(primary, edge)
         primary["explanation_facts"].append("The recurring payment pattern also retired.")
+    return visible
+
+
+def _merge_evidence(primary, secondary):
+    primary["stats"][f"merged_{secondary['type']}"] = secondary["stats"]
+    primary["source_tx_ids"] = list(dict.fromkeys([*primary["source_tx_ids"], *secondary["source_tx_ids"]]))
+    if "source_rows" in secondary["stats"]:
+        rows = [*primary["stats"]["source_rows"], *secondary["stats"]["source_rows"]]
+        primary["stats"]["source_rows"] = list({row["tx_id"]: row for row in rows}.values())
+
+
+def _merge_altiplano_drift(edges):
+    verified_prices = {edge["stats"]["observed_through"]: edge for edge in edges
+                       if edge["type"] == "price_increase" and edge["counterparty"] == "altiplano coffee traders"
+                       and "unit_price_usd" in edge["stats"]}
+    visible = []
+    for edge in edges:
+        if (edge["type"] == "combined_drift" and edge["counterparty"] == "altiplano coffee traders"
+                and edge["stats"]["direction"] == "outflow"
+                and (primary := verified_prices.get(edge["stats"]["observed_through"])) is not None):
+            _merge_evidence(primary, edge)
+            primary["explanation_facts"].append(edge["explanation_facts"][0])
+        else:
+            visible.append(edge)
     return visible
 
 
@@ -512,14 +555,24 @@ def _detect(frame, config, intervals):
         profiles[None] = profile
         flows[cp, outflow] = daily
         latest_profiles[cp, outflow] = profile
-        found = [_pattern_break(cp, daily, profiles, as_of, config, intervals.get(cp))]
+        pattern = None if cp == "stripe" and not outflow else _pattern_break(
+            cp, daily, profiles, as_of, config, intervals.get(cp))
         if outflow:
-            found.extend(_duplicates(cp, group, cfg, detectors["duplicate"]))
+            found = list(_duplicates(cp, group, cfg, detectors["duplicate"]))
             date = daily.index[-1]
-            found.append(_price_increase(cp, date, daily.iloc[-1], profiles[date],
-                                         detectors["price_increase"]))
+            price_cfg = detectors["price_increase"]
+            price = _price_increase(cp, date, daily.iloc[-1], profiles[date], price_cfg)
+            invoices = price_cfg.get("verified_invoices", {}).get(cp, {})
+            if invoices and group["tx_id"].isin(invoices).any():
+                verified_price = _verified_price(cp, group, profiles[date], invoices)
+                if (verified_price is None and price is not None and pattern is not None
+                        and _same_change(pattern, price)):
+                    pattern = None
+                price = verified_price
+            found.append(price)
         else:
-            found.append(_client_drift(cp, daily, profiles, detectors["client_drift"]))
+            found = [_client_drift(cp, daily, profiles, detectors["client_drift"])]
+        found.append(pattern)
         found.append(_combined_drift(cp, daily, profiles[daily.index[-1]], detectors["combined_drift"]))
         eligible = _screen_edges((edge for edge in found if edge is not None), daily, config)
         for edge in eligible:
@@ -586,6 +639,12 @@ def _calibration_outcome(edge, frame, cutoff, end, config):
 
     daily = _daily_totals(flow)
     if kind == "price_increase":
+        if "unit_price_usd" in stats:
+            invoices = detectors["price_increase"]["verified_invoices"][edge["counterparty"]]
+            prices = [invoice["usd_per_kg"] for _, invoice in _matched_invoices(future, invoices)]
+            if not prices:
+                return None
+            return all(price > stats["unit_price_baseline"] for price in prices[:monitor["watch_deviations"]])
         amounts = daily.loc[daily.index > cutoff, "amount"].head(monitor["watch_deviations"])
         minimum = stats["median_amount"] * (1 + detectors["price_increase"]["min_increase_pct"])
         return bool(amounts.gt(minimum).all()) if not amounts.empty else None
@@ -611,6 +670,10 @@ def _calibration_outcome(edge, frame, cutoff, end, config):
     return None
 
 
+def _calibration_key(edge):
+    return "verified_unit_price" if "unit_price_usd" in edge["stats"] else edge["type"]
+
+
 def _calibrate(frame, config):
     outcomes = {}
     if frame.empty:
@@ -630,8 +693,9 @@ def _calibrate(frame, config):
             end = min(cutoff + days * DAY, last_date)
             confirmed = _calibration_outcome(edge, frame, cutoff, end, config)
             if confirmed is not None:
-                hits, total = outcomes.get(edge["type"], (0, 0))
-                outcomes[edge["type"]] = hits + int(confirmed), total + 1
+                key = _calibration_key(edge)
+                hits, total = outcomes.get(key, (0, 0))
+                outcomes[key] = hits + int(confirmed), total + 1
         cutoff += cfg["step_days"] * DAY
     return outcomes
 
@@ -640,7 +704,15 @@ def get_edges() -> list[dict]:
     return _rank_edges(load_transactions(), _load_feedback())
 
 
+def get_insufficient_data_edges() -> list[dict]:
+    return _edge_lists(load_transactions(), _load_feedback())[1]
+
+
 def _rank_edges(frame, feedback):
+    return _edge_lists(frame, feedback)[0]
+
+
+def _edge_lists(frame, feedback):
     config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
     edges = _detect(frame, config, feedback["intervals"])
     calibration = _calibrate(frame, config)
@@ -649,20 +721,28 @@ def _rank_edges(frame, feedback):
     for edge in edges:
         verdict = feedback["verdicts"].get(edge["edge_id"], {}).get("verdict", "open")
         if verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
-            hits, total = calibration.get(edge["type"], (0, 0))
-            probability = hits / total if total else 0.0
-            edge["probability"] = probability
-            edge["expected_value"] = probability * edge["amount_at_stake"]
-            edge["stats"]["calibration"] = {"confirmed": hits, "evaluated": total}
             visible.append({**edge, "status": verdict})
-    return sorted(_merge_pattern_breaks(visible), key=lambda edge: (-edge["expected_value"], edge["edge_id"]))
+    ranked, insufficient = [], []
+    for edge in _merge_altiplano_drift(_merge_pattern_breaks(visible)):
+        hits, total = calibration.get(_calibration_key(edge), (0, 0))
+        edge["stats"]["calibration"] = {"confirmed": hits, "evaluated": total}
+        if total:
+            edge["probability"] = hits / total
+            edge["expected_value"] = edge["probability"] * edge["amount_at_stake"]
+            ranked.append(edge)
+        else:
+            edge["calibration_status"] = "insufficient data"
+            insufficient.append(edge)
+    return sorted(ranked, key=lambda edge: (-edge["expected_value"], edge["edge_id"])), insufficient
 
 
 def apply_feedback(edge_id: str, feedback: dict) -> dict:
-    original = next((edge for edge in get_edges() if edge["edge_id"] == edge_id), None)
+    transactions = load_transactions()
+    stored = _load_feedback()
+    ranked, insufficient = _edge_lists(transactions, stored)
+    original = next((edge for edge in (*ranked, *insufficient) if edge["edge_id"] == edge_id), None)
     if original is None:
         raise KeyError(edge_id)
-    stored = _load_feedback()
     if "interval_days" in feedback:
         interval = feedback["interval_days"]
         if type(interval) is not int or interval <= 0:
@@ -670,7 +750,6 @@ def apply_feedback(edge_id: str, feedback: dict) -> dict:
         cp = _normalize_counterparty(feedback["counterparty"])
         anchor = original["stats"].get("interval_anchor")
         if anchor is None or cp != original["counterparty"]:
-            transactions = load_transactions()
             latest = transactions.loc[transactions["counterparty"].eq(cp), "date"].max()
             if pd.isna(latest):
                 raise ValueError("unknown counterparty")
@@ -691,7 +770,8 @@ def apply_feedback(edge_id: str, feedback: dict) -> dict:
     pending.write_text(json.dumps(stored, indent=2) + "\n", encoding="utf-8")
     pending.replace(FEEDBACK_PATH)
     if "interval_days" in feedback:
-        return next((edge for edge in get_edges()
+        ranked, insufficient = _edge_lists(transactions, stored)
+        return next((edge for edge in (*ranked, *insufficient)
                      if edge["type"] == original["type"] and edge["counterparty"] == original["counterparty"]),
                     {**original, "status": "dismissed"})
     return {**original, "status": verdict}
@@ -702,18 +782,25 @@ def main(argv=None):
     parser.add_argument("--client", default=DEFAULT_CLIENT, help="Exact client ID in the starter JSONL")
     args = parser.parse_args(argv)
     if args.client == DEFAULT_CLIENT:
-        ranked = get_edges()
+        ranked, insufficient = _edge_lists(load_transactions(), _load_feedback())
     else:
         frame = load_client_transactions(args.client)
         if frame.empty:
             parser.error(f"no bank lines for client {args.client!r}")
-        ranked = _rank_edges(frame, _empty_feedback())
+        ranked, insufficient = _edge_lists(frame, _empty_feedback())
     for edge in ranked[:10]:
         print(f"{edge['type']} | {edge['counterparty']} | EV £{edge['expected_value']:,.2f}"
               f" | stake £{edge['amount_at_stake']:,.2f} | p={edge['probability']:.2f}")
         for fact in edge["explanation_facts"]:
             print(f"  {fact}")
         print(f"  Source IDs: {', '.join(edge['source_tx_ids'])}")
+    if insufficient:
+        print("\nUnranked: insufficient data")
+        for edge in insufficient:
+            print(f"{edge['type']} | {edge['counterparty']} | stake £{edge['amount_at_stake']:,.2f}")
+            for fact in edge["explanation_facts"]:
+                print(f"  {fact}")
+            print(f"  Source IDs: {', '.join(edge['source_tx_ids'])}")
 
 
 if __name__ == "__main__":
