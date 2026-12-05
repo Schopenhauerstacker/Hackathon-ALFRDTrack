@@ -34,7 +34,8 @@ Edge dict schema:
 
     {
       "edge_id": str,
-      "type": "duplicate" | "price_increase" | "client_drift" | "pattern_break",
+      "type": "duplicate" | "price_increase" | "client_drift" | "pattern_break"
+              | "combined_drift" | "cash_chain_risk",
       "counterparty": str,
       "amount_at_stake": float,
       "probability": float,          # 0 to 1
