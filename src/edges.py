@@ -754,7 +754,9 @@ def _edge_lists(frame, feedback):
         verdict = feedback["verdicts"].get(edge["edge_id"], {}).get("verdict", "open")
         if edge["status"] == "dismissed":
             candidates.append(edge)
-        elif verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
+        elif (edge["counterparty"], edge["type"]) in exceptions:
+            continue
+        elif verdict != "dismissed":
             candidates.append({**edge, "status": verdict})
         elif _calibration_key(edge) == "verified_unit_price":
             hidden_invoice_alerts.add(edge["edge_id"])

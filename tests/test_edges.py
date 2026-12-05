@@ -342,6 +342,20 @@ def test_dismissing_invoice_price_alert_also_dismisses_merged_evidence(monkeypat
     assert not [edge for edge in ranked + insufficient if edge["counterparty"] == supplier]
 
 
+def test_invoice_price_exception_does_not_suppress_other_types(monkeypatch, tmp_path):
+    monkeypatch.setattr(edges, "FEEDBACK_PATH", tmp_path / "feedback.json")
+    supplier = "altiplano coffee traders"
+    alert, = [edge for edge in edges.get_edges() if edge["counterparty"] == supplier]
+    edges.apply_feedback(alert["edge_id"], {
+        "verdict": "dismissed", "reason": "Ignore price alerts for this supplier",
+        "exception": {"counterparty": supplier, "rule": "price_increase"},
+    })
+    ranked, insufficient = edges._edge_lists(load_transactions(), edges._load_feedback())
+    assert {edge["type"] for edge in ranked + insufficient if edge["counterparty"] == supplier} == {
+        "pattern_break", "combined_drift",
+    }
+
+
 def test_interval_feedback_changes_expected_payment_date(dataset):
     dataset(("supplier", [(day, -100) for day in (0, 7, 14, 21)]), ("other", [(38, 1)]))
     edge, = _of_type("pattern_break")
