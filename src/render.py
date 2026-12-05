@@ -119,7 +119,11 @@ def briefing(total_ev: float, n_open: int, bt: dict) -> str:
         f"  Open edges              : {n_open}",
         f"  Backtest skill (7d)     : {bt.get('skill_7d', 'n/a'):.2f}" if isinstance(bt.get('skill_7d'), float) else f"  Backtest skill (7d)     : {bt.get('skill_7d','n/a')}",
         f"  Flows within 2 days     : {bt.get('flow_hit_rate_2d', 'n/a'):.0%}" if isinstance(bt.get('flow_hit_rate_2d'), float) else f"  Flows within 2 days     : {bt.get('flow_hit_rate_2d','n/a')}",
-        f"  Patterns / retired      : {bt.get('n_patterns','?')} / {bt.get('n_retired','?')}",
+        (f"  Folds / holdout skill  : {bt.get('n_folds')} / "
+         f"{bt.get('holdout_skill_7d'):.2f}"
+         if isinstance(bt.get('holdout_skill_7d'), float)
+         else f"  Patterns / retired      : {bt.get('n_patterns','?')} / "
+              f"{bt.get('n_retired','?')}"),
         LINE,
     ])
 

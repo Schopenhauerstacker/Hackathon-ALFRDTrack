@@ -117,7 +117,18 @@ def forecast_balance(start_balance=None, days=60, scenario=None):
 # ---------------------------------------------------------------- backtest
 
 def backtest_summary() -> dict:
-    return backtest_mod.backtest_summary()
+    """Normalize whichever key shape the backtest module returns."""
+    bt = backtest_mod.backtest_summary()
+    return {
+        "skill_7d": bt.get("skill_7d", bt.get("mean_skill_7d")),
+        "flow_hit_rate_2d": bt.get("flow_hit_rate_2d",
+                                  bt.get("mean_flow_hit_rate_2d")),
+        "n_folds": bt.get("n_folds"),
+        "holdout_skill_7d": bt.get("holdout_skill_7d"),
+        "n_patterns": bt.get("n_patterns"),
+        "n_retired": bt.get("n_retired"),
+        **bt,
+    }
 
 
 def run_backtest() -> dict:
