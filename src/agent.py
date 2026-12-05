@@ -216,10 +216,12 @@ class Agent:
         return render.green(f"  pack → {path}")
 
     def queue(self) -> str:
-        rows = [f"  {e['edge_id']:<7}{e['type']:<15}{e['counterparty']:<24}"
-                f"{render.money(e['expected_value']):>10}  {e['status']}"
+        rows = [f"  {render.short_id(e['edge_id']):<10}{e['type']:<15}"
+                f"{e['counterparty'][:22]:<24}"
+                f"{render.money(e['expected_value']):>10}  "
+                f"{render.status_tag(e['status'])}"
                 for e in tools.get_edges()]
-        return render.bold("  id     type           counterparty              EV    status") \
+        return render.bold("  id       type           counterparty              EV    status") \
             + "\n" + "\n".join(rows)
 
     # ------------------------------------------------------------ dispatch

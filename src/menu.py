@@ -226,8 +226,10 @@ class Navigator:
     def _edges_menu(self) -> dict:
         def options():
             return [
-                (f"{e['edge_id']}  {e['type']:<15}{e['counterparty']:<24}"
-                 f"EV {render.money(e['expected_value']):>10}  {e['status']}",
+                (f"{render.short_id(e['edge_id'])}  "
+                 f"{e['type']:<15}{e['counterparty'][:22]:<24}"
+                 f"EV {render.money(e['expected_value']):>10}  "
+                 f"{render.status_tag(e['status'])}",
                  (lambda eid: (lambda: self._edge_menu(eid)))(e["edge_id"]))
                 for e in tools.get_edges()
             ]
@@ -242,7 +244,8 @@ class Navigator:
             lo, hi = ask_band()
             return render.edge_card(edge, lo, hi,
                                     spark=self.agent._spark(edge))
-        return self._menu(edge_id, f"Edge {edge_id} — do what?", [
+        return self._menu(render.short_id(edge_id),
+                          f"Edge {render.short_id(edge_id)} — do what?", [
             ("explain   — source transactions, stats, evidence CSV",
              lambda: self.agent.explain_current()),
             ("chart     — pattern PNG, opens in viewer",
@@ -405,7 +408,8 @@ class Navigator:
         lines += [f"    {k}: {v}" for k, v in cfg_section.items()]
         if edges:
             lines.append("    → edges found: "
-                         + ", ".join(e["edge_id"] for e in edges))
+                         + ", ".join(render.short_id(e["edge_id"])
+                                    for e in edges))
         else:
             lines.append("    → no current edges")
         return "\n".join(lines)

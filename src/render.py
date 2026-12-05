@@ -38,16 +38,16 @@ def _lerp3(t: float, stops: list[tuple]) -> tuple:
 
 
 def logo() -> str:
-    """MIDEX as a single readable word — a candle wick pierces the I,
-    the middle letter, and the M·I·D bodies carry the gradient while
-    EX trails off plain."""
+    """MIDEX where M·I·D are the candle bodies — wicks run through the
+    word, top and bottom, in a sky→emerald→lime gradient. EX trails off
+    plain: the middle of the word is the chart."""
     rows = [
-        "   │",
-        "  MIDEX",
-        "   │",
+        "  │   │   │",
+        "  M   I   D   E X",
+        "  │   │   │",
     ]
     stops = [(56, 189, 248), (52, 211, 153), (190, 242, 100)]
-    chart_end = 5                         # cols ≥ this are the plain "EX"
+    chart_end = 13                        # cols ≥ this are the plain "EX"
     w = chart_end
     out = []
     for row in rows:
@@ -59,7 +59,7 @@ def logo() -> str:
             if i >= chart_end:
                 line += dim(ch)
                 continue
-            c = _lerp3(min(1.0, max(0.0, (i - 2) / (chart_end - 3))), stops)
+            c = _lerp3(min(1.0, i / w), stops)
             if ch == "│":
                 c = tuple(round(v * 0.6) for v in c)
             else:
@@ -70,6 +70,16 @@ def logo() -> str:
     out.append("      " + dim("treasury analyst · agents in the middle"))
     out.append("      " + dim("Larkhall Coffee Roasters · Keane & Keith"))
     return "\n".join(out)
+
+
+def short_id(edge_id) -> str:
+    """Real engine IDs are long hashes — show a short prefix like git."""
+    return str(edge_id)[:8]
+
+
+def status_tag(s: str) -> str:
+    return {"open": yellow(s), "confirmed": green(s),
+            "dismissed": dim(s)}.get(s, s)
 
 
 def money(x: float) -> str:
@@ -118,7 +128,8 @@ def edge_card(edge: dict, ask_min: float, ask_max: float,
               spark: str = "") -> str:
     lines = [
         LINE,
-        f"  {bold(edge['edge_id'])} · {cyan(edge['type'].replace('_', ' '))} · "
+        f"  {bold(short_id(edge['edge_id']))} · "
+        f"{cyan(edge['type'].replace('_', ' '))} · "
         f"{edge['counterparty']}",
         f"  at stake {money(edge['amount_at_stake'])}  ×  {edge['probability']:.0%}"
         f"  =  EV {bold(money(edge['expected_value']))}   "
