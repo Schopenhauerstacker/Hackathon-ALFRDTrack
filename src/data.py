@@ -28,7 +28,7 @@ def load_transactions() -> pd.DataFrame:
 def load_client_transactions(client: str) -> pd.DataFrame:
     columns = [
         "date", "amount", "counterparty", "description", "tx_id", "balance",
-        "source_file", "source_row",
+        "source_file", "source_row", "source_ref",
     ]
     records = []
     with BANK_LINES.open(encoding="utf-8") as bank_lines:
@@ -36,11 +36,12 @@ def load_client_transactions(client: str) -> pd.DataFrame:
             tx = json.loads(line)
             if tx["client"] != client:
                 continue
+            source = tx.get("source") or {}
             records.append((
                 tx["date"], float(tx["amount_gbp"]),
                 _normalize_counterparty(tx["counterparty"] or tx["description"]),
                 tx["description"], tx["id"], float("nan"),
-                tx["source"]["file"], tx["source"]["row"],
+                source.get("file"), source.get("row"), source,
             ))
     frame = pd.DataFrame(records, columns=columns)
     frame["date"] = pd.to_datetime(frame["date"])

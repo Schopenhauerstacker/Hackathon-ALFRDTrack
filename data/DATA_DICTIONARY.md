@@ -23,4 +23,6 @@ or **51** after normalization. There are no reported balances in the JSONL.
 
 The loader adds a `balance` column of `NaN` values as required by the contract,
 and retains the original CSV file and row in `source_file` and `source_row`.
+The full location is preserved in `source_ref`, including page and line
+instead of a row when the original source is a PDF.
 Join edge `source_tx_ids` to `tx_id` to find the exact original rows.

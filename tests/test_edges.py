@@ -272,3 +272,18 @@ def test_generalization_uses_exact_client_and_isolated_source_rows():
     for edge in ranked:
         for row in edge["stats"]["source_rows"]:
             assert references[row["tx_id"]] == {"source_file": row["file"], "source_row": row["row"]}
+
+
+def test_pdf_source_locations_survive_loader_and_edge_output():
+    frame = load_client_transactions("carter")
+    assert len(frame) == 66 and frame["source_row"].isna().all()
+    references = frame.set_index("tx_id")["source_ref"].to_dict()
+    assert references["car-bank-202609-p1l01"] == {
+        "file": "clients/carter/bank/2026-09.pdf", "page": 1, "line": 1,
+    }
+    ranked = edges._rank_edges(frame, edges._empty_feedback())
+    assert ranked
+    for edge in ranked:
+        assert edge["stats"]["source_rows"] == [
+            {"tx_id": tx_id, **references[tx_id]} for tx_id in edge["source_tx_ids"]
+        ]

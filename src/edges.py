@@ -482,12 +482,16 @@ def _detect(frame, config, intervals):
         edges.extend(eligible)
 
     edges.extend(_cash_chain_risks(flows, latest_profiles, drift_edges, as_of, config))
-    if {"source_file", "source_row"} <= set(frame.columns):
-        references = frame.set_index("tx_id")[["source_file", "source_row"]].to_dict("index")
+    if "source_ref" in frame:
+        references = frame.set_index("tx_id")["source_ref"].to_dict()
+    elif {"source_file", "source_row"} <= set(frame.columns):
+        references = {r.tx_id: {"file": r.source_file, "row": r.source_row} for r in frame.itertuples()}
+    else:
+        references = None
+    if references is not None:
         for edge in edges:
             edge["stats"]["source_rows"] = [
-                {"tx_id": tx_id, "file": references[tx_id]["source_file"],
-                 "row": references[tx_id]["source_row"]}
+                {"tx_id": tx_id, **references[tx_id]}
                 for tx_id in edge["source_tx_ids"]
             ]
     return edges
