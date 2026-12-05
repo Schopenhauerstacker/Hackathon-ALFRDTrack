@@ -28,6 +28,12 @@ detectors:
     z_threshold: 3
     score_threshold: 5
     frequency_lookback: 3
+  cash_chain_risk:
+    min_occurrences: 3
+    max_lag_days: 7
+    max_lag_std_days: 1
+    min_match_share: 0.8
+    max_overdue_intervals: 1
 
 pattern_monitor:
   sharp_break_z: 3

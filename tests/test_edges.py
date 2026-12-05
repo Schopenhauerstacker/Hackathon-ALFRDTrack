@@ -166,6 +166,39 @@ def test_combined_drift_requires_several_subthreshold_signals(dataset):
     assert edge["stats"]["combined_score"] == pytest.approx(2.5 + 2 + 2 / 3)
 
 
+def test_cash_chain_risk_requires_stable_links_and_an_unpaid_outflow(dataset):
+    payer = ("payer", [(day, 200) for day in (0, 7, 14, 21)])
+    supplier = ("supplier", [(day, -150) for day in (2, 9, 16, 23)])
+    dataset(payer, supplier, ("variable lag", [(day, -150) for day in (1, 12, 15, 27)]),
+            ("already paid", [(day, -150) for day in (2, 9, 16, 23, 30)]), ("other", [(31, 1)]))
+    edge, = _of_type("cash_chain_risk")
+    assert edge["counterparty"] == "supplier"
+    assert edge["amount_at_stake"] == 150
+    assert edge["stats"]["lead_counterparty"] == "payer"
+    assert edge["stats"]["linked_occurrences"] == 4
+    assert edge["stats"]["outflow_due_on"] == "2026-01-31"
+    assert set(edge["source_tx_ids"]) == {f"tx{i}" for i in range(8)}
+
+
+def test_cash_chain_risk_also_flags_continuing_revenue_drift(dataset):
+    dataset(("payer", [(day, 200) for day in (0, 7, 14, 21, 29, 37, 45)]),
+            ("supplier", [(day, -150) for day in (2, 9, 16, 23, 31, 39, 47)]))
+    edge, = _of_type("cash_chain_risk")
+    assert edge["counterparty"] == "supplier"
+    assert edge["stats"]["linked_occurrences"] == 7
+    assert edge["stats"]["lag_days"] == 2
+
+
+def test_cash_chain_calibration_distinguishes_late_and_timely_outflows(dataset):
+    supplier = [(day, -150) for day in (2, 9, 16, 23, 31, 39, 47)]
+    dataset(("payer", [(day, 200) for day in (0, 7, 14, 21, 29, 37, 45, 53)]),
+            ("late supplier", supplier + [(62, -150)]),
+            ("timely supplier", supplier + [(55, -150)]),
+            overrides={"backtest": {"train_days": 48, "test_days": 7, "step_days": 60}})
+    cfg = yaml.safe_load(edges.CONFIG_PATH.read_text())
+    assert edges._calibrate(edges.load_transactions(), cfg)["cash_chain_risk"] == (1, 2)
+
+
 def test_feedback_persists_confirmation_and_removes_dismissed_edge(dataset):
     feedback_path = dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
     edge, = _of_type("price_increase")

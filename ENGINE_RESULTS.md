@@ -9,6 +9,7 @@ The engine read 389 Larkhall lines from the starter JSONL (June–November 2026)
 | Client drift | 3 |
 | Pattern break | 1 |
 | Combined drift | 1 |
+| Cash-chain risk | 0 |
 
 All 26 weekly £45.00 Brixton Market Pitch payments followed the seven-day
 schedule; none was flagged. Each edge's `source_tx_ids` comes from the bank feed,
@@ -47,6 +48,7 @@ evaluable); expected value is probability times stake.
 | Client drift | 3 / 4 | 0.75 |
 | Pattern break | 6 / 14 | 0.43 |
 | Combined drift | 0 / 0 | 0.00 |
+| Cash-chain risk | 0 / 0 | 0.00 |
 
 ### Larkhall source audit
 
@@ -74,6 +76,19 @@ absolute z-scores equally. It flags when the sum exceeds 5 and no component
 exceeds 3. Holdout confirmation means that the combined score stays above 5.
 Altiplano's 16 November outflow was higher and arrived on a faster cadence
 than its baseline. No combined alert had an evaluable Larkhall holdout.
+
+## Cash-chain risk
+
+Candidate links require at least three one-to-one matches, with an outflow
+following the inflow within seven days. The lag's standard deviation must be
+at most one day, and matches must cover at least 80% of both series over their
+overlapping history. The expected outflow date is the modeled inflow due date
+plus the median lag. Only unpaid upcoming or recently overdue outflows are
+flagged, and the lead receipt must be late or still missing. A later payment
+outside the predicted due-date tolerance, or continued absence beyond it,
+confirms the alert in a holdout. Timing is evidence of association, not proof
+that one payment funds the other. No Larkhall link met these criteria while its
+lead receipt was at risk.
 
 ## `python -m src.edges`
 

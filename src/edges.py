@@ -367,6 +367,80 @@ def _merge_pattern_breaks(edges):
     return visible
 
 
+def _lead_lag(inflows, outflows, cfg):
+    max_lag = cfg["max_lag_days"] * DAY
+    minimum = cfg["min_occurrences"]
+    if len(inflows) < minimum or len(outflows) < minimum:
+        return None
+    outgoing = outflows.loc[outflows.index > inflows.index[0]]
+    incoming = inflows.loc[inflows.index >= outflows.index[0] - max_lag]
+    if len(incoming) < minimum or len(outgoing) < minimum:
+        return None
+
+    pairs = {}
+    for date, row in outgoing.iterrows():
+        i = incoming.index.searchsorted(date) - 1
+        if i >= 0:
+            lag = date - incoming.index[i]
+            if lag <= max_lag:
+                pairs.setdefault(i, (float(lag / DAY), row.amount, row.ids))
+    if len(pairs) < minimum or len(pairs) / max(len(incoming), len(outgoing)) < cfg["min_match_share"]:
+        return None
+    lags = [pair[0] for pair in pairs.values()]
+    deviation = float(np.std(lags))
+    if deviation > cfg["max_lag_std_days"]:
+        return None
+    ids = [tx_id for i, (_, _, outgoing_ids) in pairs.items()
+           for tx_id in [*incoming.iloc[i].ids, *outgoing_ids]]
+    return float(np.median(lags)), deviation, float(np.median([pair[1] for pair in pairs.values()])), ids, len(pairs)
+
+
+def _cash_chain_risks(flows, profiles, drift_edges, as_of, config):
+    cfg = config["detectors"]["cash_chain_risk"]
+    grace_sigma = config["pattern_monitor"]["missing_payment_sigma"]
+    drift_z = config["detectors"]["client_drift"]["follow_up_drift_z"]
+    outgoing = {cp: flow for (cp, outflow), flow in flows.items() if outflow}
+    for (lead, outflow), inflows in flows.items():
+        if outflow or profiles[lead, outflow] is None:
+            continue
+        profile = profiles[lead, outflow]
+        x_last = inflows.index[-1]
+        x_due = profile.expected_date(x_last)
+        missing = as_of > x_due + grace_sigma * profile.sigma_interval * DAY
+        drifting = lead in drift_edges and (
+            pd.Timestamp(drift_edges[lead]["stats"]["observed_through"]) == x_last
+            or (x_last - inflows.index[-2]) / DAY > profile.median_interval + drift_z * profile.sigma_interval
+        )
+        if not (missing or drifting):
+            continue
+        for payee, outflows in outgoing.items():
+            if payee == lead:
+                continue
+            link = _lead_lag(inflows, outflows.loc[outflows.index < x_due], cfg)
+            if link is None:
+                continue
+            lag, dispersion, stake, ids, occurrences = link
+            due = x_due + lag * DAY
+            expired = as_of > due + cfg["max_overdue_intervals"] * profile.median_interval * DAY
+            settled = (outflows.index >= due - cfg["max_lag_std_days"] * DAY).any()
+            if stake < config["min_amount_at_stake"] or expired or settled:
+                continue
+            evidence = (
+                f"The {lead} inflow expected around {x_due.date()} has not posted."
+                if missing else f"Recent {lead} inflows have drifted; the next is due around {x_due.date()}."
+            )
+            yield _edge(
+                "cash_chain_risk", payee, stake, profile,
+                [*ids, *drift_edges.get(lead, {}).get("source_tx_ids", [])], [
+                    f"{occurrences} historical payments to {payee} followed {lead} inflows by a median of {lag:g} days.",
+                    evidence,
+                    f"The next £{stake:.2f} payment to {payee} is at risk around {due.date()}; the timing link does not prove dependency.",
+                ], direction="outflow", lead_counterparty=lead, lag_days=lag, lag_std_days=dispersion,
+                linked_occurrences=occurrences, expected_inflow_on=x_due.date().isoformat(),
+                outflow_due_on=due.date().isoformat(), observed_through=as_of.date().isoformat(),
+            )
+
+
 def _detect(frame, config, intervals):
     edges = []
     if frame.empty:
@@ -375,6 +449,7 @@ def _detect(frame, config, intervals):
     cfg = config["profiling"]
     window = cfg["rolling_window_days"] * DAY
     detectors = config["detectors"]
+    flows, latest_profiles, drift_edges = {}, {}, {}
     for (cp, outflow), group in frame[frame["amount"].ne(0)].groupby(
         ["counterparty", frame["amount"].lt(0)]
     ):
@@ -387,6 +462,8 @@ def _detect(frame, config, intervals):
             profiles[date] = profile
             profile = _profile(daily[(daily.index >= date - window) & (daily.index <= date)], cfg)
         profiles[None] = profile
+        flows[cp, outflow] = daily
+        latest_profiles[cp, outflow] = profile
         found = [_pattern_break(cp, daily, profiles, as_of, config["pattern_monitor"],
                                 detectors["client_drift"], intervals.get(cp))]
         if outflow:
@@ -400,8 +477,11 @@ def _detect(frame, config, intervals):
         eligible = _screen_edges((edge for edge in found if edge is not None), daily, config)
         for edge in eligible:
             edge["stats"]["direction"] = "outflow" if outflow else "inflow"
+            if edge["type"] == "client_drift":
+                drift_edges[cp] = edge
         edges.extend(eligible)
 
+    edges.extend(_cash_chain_risks(flows, latest_profiles, drift_edges, as_of, config))
     if {"source_file", "source_row"} <= set(frame.columns):
         references = frame.set_index("tx_id")[["source_file", "source_row"]].to_dict("index")
         for edge in edges:
@@ -427,6 +507,16 @@ def _calibration_outcome(edge, frame, cutoff, end, config):
     future = flow.loc[flow["date"].gt(cutoff)]
     monitor = config["pattern_monitor"]
     detectors = config["detectors"]
+    if kind == "cash_chain_risk":
+        due = pd.Timestamp(stats["outflow_due_on"])
+        tolerance = detectors["cash_chain_risk"]["max_lag_std_days"] * DAY
+        if end <= due + tolerance:
+            return None
+        if future["date"].between(due - tolerance, due + tolerance).any():
+            return False
+        if future["date"].gt(due + tolerance).any() or cutoff <= due + tolerance:
+            return True
+        return True if end >= cutoff + stats["median_interval"] * DAY else None
     if kind == "duplicate":
         if future.empty:
             return None
