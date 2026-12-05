@@ -5,6 +5,9 @@ min_amount_at_stake: 100
 profiling:
   rolling_window_days: 42
   min_occurrences: 3
+  monthly_min_occurrences: 2
+  monthly_min_interval_days: 25
+  monthly_max_interval_days: 35
   mad_scale: 1.4826
   sigma_floor_amount_pct: 0.02
   sigma_floor_days: 1
@@ -59,9 +62,17 @@ agent:
   ask_confidence_max: 0.85
 
 forecast:
-  start_balance: null          # null = use last known balance from data
+  start_balance: 4360.66       # GBP before the first Larkhall bank transaction
   buffer: null                 # null = 0.5 * average monthly outflow
   horizon_days: 60
+
+cash_optimization:
+  enabled: false
+  buffer_rule: "rolling_30d_max_outflow"
+  buffer_window_days: 30
+  rate: 0.045                  # indicative annualised yield
+  k: 2.0                       # buffer multiplier on 7-day backtest MAE
+  horizons: [7, 30, 90]
 
 backtest:
   train_days: 56
