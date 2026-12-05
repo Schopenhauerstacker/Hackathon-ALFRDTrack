@@ -49,6 +49,15 @@ def test_duplicate_requires_a_break_from_historical_cadence(dataset):
     assert duplicate["stats"]["source_rows"][-1] == {"tx_id": "tx4", "file": "synthetic.csv", "row": 6}
 
 
+@pytest.mark.parametrize("repeat_day", [42, 43])
+def test_third_regular_payment_can_be_the_original_of_a_duplicate(dataset, repeat_day):
+    dataset(("subscription", [(day, -100) for day in (0, 21, 42, repeat_day)]))
+    duplicate, = _of_type("duplicate")
+    assert duplicate["source_tx_ids"] == ["tx0", "tx1", "tx2", "tx3"]
+    assert duplicate["stats"]["median_interval"] == 21
+    assert duplicate["probability"] == pytest.approx((3 / 4) * (21 / 22))
+
+
 def test_price_increase_is_annualized(dataset):
     dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
     edge, = _of_type("price_increase")

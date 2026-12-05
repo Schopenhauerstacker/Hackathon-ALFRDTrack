@@ -84,17 +84,27 @@ def _edge(kind, counterparty, stake, strength, profile, observed_ids, facts, **s
     }
 
 
-def _duplicates(cp, payments, profiles, cfg):
+def _daily_totals(group):
+    return group.assign(amount=group["amount"].abs()).groupby("date").agg(
+        amount=("amount", "sum"), ids=("tx_id", list),
+    )
+
+
+def _duplicates(cp, payments, profiling, cfg):
+    window = profiling["rolling_window_days"] * DAY
+    dates = payments["date"]
     for i, latest in enumerate(payments.itertuples(index=False)):
         cutoff = latest.date - cfg["max_gap_days"] * DAY
-        start = payments["date"].searchsorted(cutoff, side="right")
-        for earlier in reversed(list(payments.iloc[start:i].itertuples(index=False))):
-            profile = profiles[earlier.date]
-            if profile is None or profile.median_interval <= cfg["min_median_interval_days"]:
-                continue
+        start = dates.searchsorted(cutoff, side="right")
+        for j in reversed(range(start, i)):
+            earlier = payments.iloc[j]
             amount = abs(latest.amount)
             relative_difference = abs(amount - abs(earlier.amount)) / abs(earlier.amount)
             if relative_difference > cfg["amount_tolerance_pct"]:
+                continue
+            baseline_start = dates.searchsorted(earlier.date - window)
+            profile = _profile(_daily_totals(payments.iloc[baseline_start:j + 1]), profiling)
+            if profile is None or profile.median_interval <= cfg["min_median_interval_days"]:
                 continue
             gap = int((latest.date - earlier.date).days)
             yield _edge(
@@ -249,9 +259,7 @@ def _detect(frame, config, intervals):
         ["counterparty", frame["amount"].lt(0)]
     ):
         group = group.sort_values(["date", "tx_id"])
-        daily = group.assign(amount=group["amount"].abs()).groupby("date").agg(
-            amount=("amount", "sum"), ids=("tx_id", list),
-        )
+        daily = _daily_totals(group)
         profiles = {}
         # Compare the new posting with the rolling profile available before it arrived.
         profile = None
@@ -262,7 +270,7 @@ def _detect(frame, config, intervals):
         found = [_pattern_break(cp, daily, profiles, as_of, config["pattern_monitor"],
                                 detectors["client_drift"], intervals.get(cp))]
         if outflow:
-            edges.extend(_duplicates(cp, group, profiles, detectors["duplicate"]))
+            edges.extend(_duplicates(cp, group, cfg, detectors["duplicate"]))
             date = daily.index[-1]
             found.append(_price_increase(cp, date, daily.iloc[-1], profiles[date],
                                          detectors["price_increase"]))
