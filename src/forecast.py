@@ -4,6 +4,8 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from ._counterparty import normalize_counterparty
+
 try:
     from .data import load_transactions
 except ModuleNotFoundError as exc:
@@ -116,13 +118,13 @@ def _scheduled_flows(
     for item in scenario or []:
         if set(item) == {"delay"}:
             delay = item["delay"]
-            counterparty = " ".join(delay["counterparty"].lower().split())
+            counterparty = normalize_counterparty(delay["counterparty"])
             days = delay["days"]
             if not isinstance(days, int) or isinstance(days, bool) or days < 0:
                 raise ValueError("Delay days must be a nonnegative integer")
             delays[counterparty] = delays.get(counterparty, 0) + days
         elif set(item) == {"remove"}:
-            removed.add(" ".join(item["remove"]["counterparty"].lower().split()))
+            removed.add(normalize_counterparty(item["remove"]["counterparty"]))
         elif set(item) == {"one_off"}:
             one_off = item["one_off"]
             date = pd.Timestamp(one_off["date"]).normalize()
@@ -132,11 +134,12 @@ def _scheduled_flows(
             raise ValueError("Scenario items must contain one delay, remove or one_off")
 
     for pattern in patterns:
-        if pattern.counterparty in removed:
+        party = normalize_counterparty(pattern.counterparty)
+        if party in removed:
             continue
         interval = pd.Timedelta(days=pattern.interval_days)
         periods = (as_of - pattern.last_date) // interval + 1
-        delay = pd.Timedelta(days=delays.get(pattern.counterparty, 0))
+        delay = pd.Timedelta(days=delays.get(party, 0))
         date = pattern.last_date + periods * interval + delay
         while date <= end:
             flows.append((date, pattern.counterparty, pattern.amount))

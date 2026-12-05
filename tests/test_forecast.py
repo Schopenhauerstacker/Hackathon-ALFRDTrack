@@ -114,6 +114,23 @@ def test_balance_anchors_use_reported_close_then_later_movements(monkeypatch, co
     assert forecast.forecast_balance(0, 1, None)["balance"].tolist() == [0.0]
 
 
+def test_suffixed_counterparty_works_for_plot_delay_and_remove(monkeypatch, config, tmp_path):
+    party = "peckham rye press"
+    raw_party = "Peckham Rye Press Lcr-1235"
+    frame = transactions(
+        ("2026-01-01", 10, party), ("2026-01-05", 10, party), ("2026-01-09", 10, party),
+    )
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+    monkeypatch.setattr(plots, "load_transactions", lambda: frame)
+    monkeypatch.setattr(plots, "OUTPUTS", tmp_path)
+
+    assert plots.plot_pattern(raw_party) == str(tmp_path / "pattern_peckham_rye_press.png")
+    delayed = forecast.forecast_balance(0, 6, [{"delay": {"counterparty": raw_party, "days": 2}}])
+    removed = forecast.forecast_balance(0, 6, [{"remove": {"counterparty": raw_party}}])
+    assert delayed["balance"].tolist() == [0.0, 0.0, 0.0, 0.0, 0.0, 10.0]
+    assert removed["balance"].tolist() == [0.0] * 6
+
+
 def test_fit_requires_distinct_dates_and_stable_intervals(config):
     history = transactions(
         ("2026-01-01", 10, "stable"), ("2026-01-01", 2, "stable"),

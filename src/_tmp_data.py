@@ -1,13 +1,12 @@
 import json
-import re
 from pathlib import Path
 
 import pandas as pd
 
+from ._counterparty import normalize_counterparty
 
 ROOT = Path(__file__).resolve().parents[1]
 BANK_LINES = Path("starter/data/bank_lines.jsonl")
-INVOICE_SUFFIX = re.compile(r"\s+[a-z]{3}-[0-9]{4}(?:-[0-9]{2,3})?$")
 
 
 def load_transactions() -> pd.DataFrame:
@@ -27,7 +26,7 @@ def load_transactions() -> pd.DataFrame:
                 {
                     "date": row["date"],
                     "amount": row["amount"],
-                    "counterparty": INVOICE_SUFFIX.sub("", " ".join(row["counterparty"].lower().split())),
+                    "counterparty": normalize_counterparty(row["counterparty"]),
                     "description": row["description"],
                     "tx_id": row["id"],
                     "balance": row.get("balance"),

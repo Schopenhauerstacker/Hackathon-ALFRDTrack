@@ -7,6 +7,7 @@ import numpy as np
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt
 
+from ._counterparty import normalize_counterparty
 from .backtest import _evaluate, _pattern_breaks
 from .forecast import ROOT, _config, _prepare, load_transactions
 
@@ -26,9 +27,9 @@ def _save(fig, filename: str) -> str:
 
 def plot_pattern(counterparty: str) -> str:
     transactions = _prepare(load_transactions())
-    party = " ".join(counterparty.lower().split())
+    party = normalize_counterparty(counterparty)
     config = _config()
-    selected = transactions[transactions["counterparty"] == party]
+    selected = transactions[transactions["counterparty"].map(normalize_counterparty) == party]
     if selected.empty:
         raise ValueError(f"No transactions for {counterparty!r}")
     profile = config["profiling"]
@@ -42,7 +43,7 @@ def plot_pattern(counterparty: str) -> str:
     retired_ids = {
         tx_id
         for edge in _pattern_breaks(transactions) or []
-        if edge["counterparty"] == party
+        if normalize_counterparty(edge["counterparty"]) == party
         for tx_id in edge["source_tx_ids"]
     }
     retired = selected["tx_id"].isin(retired_ids)
