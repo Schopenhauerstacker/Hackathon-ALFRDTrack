@@ -40,10 +40,17 @@ weights. Dividing by those numbers would not give valid per-kg prices.
 | October (November) | 1,500 kg, $15,000 → **$10.00/kg** | 1,140 kg, $10,260 → **$9.00/kg** |
 | November (December, outside the bank feed) | 820 kg, $8,200 → $10.00/kg | 540 kg, $4,752 → $8.80/kg |
 
-Three covering emails quote smaller lots than the matching PDFs: October
-Meridian (785 kg/$7,850), September Altiplano (520 kg/$4,550) and October
-Altiplano (600 kg/$5,400). The emails imply the same unit rates. This audit
-uses the itemized PDFs for quantities: they reconcile to the bank debits at
+Three covering emails quote smaller lots than the matching PDFs, at the same
+unit rates. Each is flagged on its supplier edge as **quantity billed exceeds
+quantity quoted, check with supplier**.
+
+| Invoice | Kg quoted in email | Kg billed in PDF | PDF total less email quote |
+| --- | ---: | ---: | ---: |
+| `MGC-2026-1014` | 785 | 1,500 | $15,000 − $7,850 = **$7,150** |
+| `ACT-2026-0918` | 520 | 960 | $8,400 − $4,550 = **$3,850** |
+| `ACT-2026-1016` | 600 | 1,140 | $10,260 − $5,400 = **$4,860** |
+
+This audit uses the itemized PDFs for quantities: they reconcile to the bank debits at
 roughly £0.754–£0.758/USD, whereas the smaller email totals would imply roughly
 £1.39–£1.45/USD for those three payments. The supplied emails do not contain
 attachments to resolve the discrepancy independently.
@@ -51,16 +58,16 @@ attachments to resolve the discrepancy independently.
 - **Meridian: volume.** From October to November settlement, the payment rose
   £6,478.85; about £6,456.99 was higher quantity (648 → 1,500 kg), with the
   remaining £21.86 attributable to the change in implied FX. The invoiced unit
-  rate stayed $10/kg. The price alert and its overlapping amount-pattern
-  evidence were dropped; annualized price-only stake is **£0**.
+  rate stayed $10/kg. The price alert is retained as **dismissed** for audit,
+  outside the ranking. Annualized price-only stake is **£0**.
 - **Altiplano: mostly volume, with a small invoiced rate increase.** Of the
   £1,437.96 payment increase, about £1,193.63 (83%) was volume and £28.34 FX.
   The remaining £215.99 was the change in the invoiced rate from $8.75 to
   $9.00/kg (+2.86%), potentially reflecting the change in product mix (the
   October invoice includes decaf). The bank-spend alert was replaced by an
   invoice-backed alert; combined amount/delay/frequency drift is supporting
-  evidence, not a second stake. No comparable walk-forward unit-price outcomes
-  are available, so the alert is **insufficient data** for ranking. November's
+  evidence, not a second stake. The invoice-verified unit-rate increase is
+  ranked with probability **0.90** from document evidence. November's
   invoice shows a smaller order at $8.80/kg; the annualization is a run-rate
   estimate, not a forecast that the difference will persist.
 
@@ -107,17 +114,20 @@ each distinct alert after its first cutoff, using the greater of 14 days
 or two estimated intervals, limited by the available history. A short final
 fold counts if it reveals a later outcome. Confirmation means persistence in
 the flagged direction or continued absence, not independent adjudication.
-The holdout metric for cash-spend increases checks later cash totals; an
-invoice-backed rate alert instead requires later matched physical unit
-rates. A probability of zero requires observed outcomes and zero hits:
-no evaluated outcomes means **insufficient data**, with no probability or EV.
+The holdout metric for cash-spend increases checks later cash totals. For
+alerts that rely on walk-forward calibration, no evaluated outcomes means
+**insufficient data**, with no probability or EV. A documented unit-price
+increase instead gets **0.90** from the matched invoices, even without an
+evaluable holdout. This is confidence in the documented rate change, not
+a 90% chance it will persist. The invoice-rejected Meridian alert has
+zero stake, probability and EV and is not ranked.
 Combined drift is scored from the weighted absolute amount, delay and
 frequency z-scores; merging the evidence does not add a second stake.
 
 | Detector | Confirmed / evaluated |
 | --- | ---: |
 | Price increase (bank outflow proxy) | 4 / 5 |
-| Verified unit-price increase | 0 / 0 |
+| Verified unit-price increase | 0 / 0 (document evidence supplies 0.90 instead) |
 | Client drift | 3 / 4 |
 | Pattern break | 7 / 14 |
 | Duplicate, combined drift, cash-chain risk | 0 / 0 each |
@@ -126,10 +136,12 @@ The 1 November training fold retains Altiplano's bank-spend signal: only
 one matched invoice was available by that cutoff, so the fold could not
 compare unit rates. This restores Dashline's bank-spend probability to 80%.
 
-**Ranked stake: £8,662.70 across eight edges.** The one unranked edge adds
-£2,591.89 of separately disclosed stake, for **£11,254.59** including it.
-These are sums of modeled alert stakes, not losses, savings, or unique
-receivables balances.
+**Ranked stake: £11,254.59 across nine edges.** Altiplano's £2,591.89 moves
+into the ranking; there are no insufficient-data alerts in this run.
+**Stake counted once per counterparty: £8,246.19 across six counterparties**,
+using the largest ranked stake per counterparty. The £3,008.40 difference is
+the three separate, smaller pattern-break stakes. Neither total represents
+confirmed losses, savings, or unique receivables balances.
 Timing follow-up advances past missed slots without treating later on-schedule
 payments as late. This removed the HMRC pattern alert: the two VAT outflows
 are separate from the continuing monthly £673.12 PAYE/NIC payments.
@@ -150,6 +162,15 @@ make the deviations duplicates. All three pairs were kept separate:
 ### `python -m src.edges` (ranked)
 
 ```text
+price_increase | altiplano coffee traders | EV £2,332.70 | stake £2,591.89 | p=0.90
+  ACT-2026-1016 bills $9.00/kg versus $8.75/kg on ACT-2026-0918.
+  Annualized unit-price stake: $0.25/kg × 1,140 kg/month × £0.757863/USD × 12 = £2,591.89.
+  The October invoice included decaf, so part of the change may reflect product mix.
+  ACT-2026-0918: 520 kg quoted, 960 kg billed ($3,850.00 more); quantity billed exceeds quantity quoted, check with supplier.
+  ACT-2026-1016: 600 kg quoted, 1,140 kg billed ($4,860.00 more); quantity billed exceeds quantity quoted, check with supplier.
+  The recurring payment pattern also retired.
+  On 2026-11-16, the combined amount, delay and frequency score was 5.90.
+  Source IDs: lar-bank-202609-0043, lar-bank-202609-0044, lar-bank-202610-0035, lar-bank-202610-0036, lar-bank-202611-0037, lar-bank-202606-0025, lar-bank-202606-0026, lar-bank-202607-0045, lar-bank-202607-0047, lar-bank-202608-0037, lar-bank-202608-0040, lar-bank-202611-0038
 client_drift | pilgrim coffee house | EV £1,222.01 | stake £1,629.35 | p=0.75
   The receipt on 2026-09-18 arrived 24 days after the baseline schedule.
   The late-payment CUSUM reached 7.10; the typical receipt is £1629.35.
@@ -157,6 +178,7 @@ client_drift | pilgrim coffee house | EV £1,222.01 | stake £1,629.35 | p=0.75
 price_increase | dashline couriers | EV £1,022.00 | stake £1,277.50 | p=0.80
   Outflow on 2026-11-27 was £613.00, versus a median of £504.50.
   At the observed cadence, the 21.5% increase adds £1277.50 annually.
+  billed spend increase, invoices have no parcel counts, so price vs volume cannot be separated
   The recurring payment pattern also retired.
   Source IDs: lar-bank-202610-0016, lar-bank-202610-0017, lar-bank-202611-0019, lar-bank-202611-0020, lar-bank-202611-0063, lar-bank-202611-0064, lar-bank-202607-0024, lar-bank-202607-0025, lar-bank-202608-0023, lar-bank-202608-0024, lar-bank-202609-0026, lar-bank-202609-0027
 client_drift | tulse hill roost | EV £734.74 | stake £979.65 | p=0.75
@@ -189,15 +211,13 @@ pattern_break | camberwell corner cafe | EV £425.00 | stake £850.00 | p=0.50
   Source IDs: lar-bank-202606-0024, lar-bank-202607-0015, lar-bank-202607-0056, lar-bank-202608-0013, lar-bank-202608-0055, lar-bank-202609-0018, lar-bank-202609-0061
 ```
 
-### Unranked: insufficient data
+### Dismissed after invoice verification
 
 ```text
-price_increase | altiplano coffee traders | stake £2,591.89
-  ACT-2026-1016 bills $9.00/kg versus $8.75/kg on ACT-2026-0918.
-  At 1140 kg/month and £0.757863/USD, the unit-price change adds £2591.89 annually.
-  The recurring payment pattern also retired.
-  On 2026-11-16, the combined amount, delay and frequency score was 5.90.
-  Source IDs: lar-bank-202609-0043, lar-bank-202609-0044, lar-bank-202610-0035, lar-bank-202610-0036, lar-bank-202611-0037, lar-bank-202606-0025, lar-bank-202606-0026, lar-bank-202607-0045, lar-bank-202607-0047, lar-bank-202608-0037, lar-bank-202608-0040, lar-bank-202611-0038
+price_increase | meridian green coffee | stake £0.00 | status=dismissed
+  Rejected after invoice verification: volume changed from 648 to 1,500 kg at a constant $10.00/kg.
+  MGC-2026-1014: 785 kg quoted, 1,500 kg billed ($7,150.00 more); quantity billed exceeds quantity quoted, check with supplier.
+  Source IDs: lar-bank-202609-0035, lar-bank-202609-0037, lar-bank-202610-0027, lar-bank-202610-0028, lar-bank-202611-0027
 ```
 
 ## Generalization check: Marram & Moth
