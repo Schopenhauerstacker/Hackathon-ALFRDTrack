@@ -58,6 +58,13 @@ def test_third_regular_payment_can_be_the_original_of_a_duplicate(dataset, repea
     assert duplicate["probability"] == pytest.approx((3 / 4) * (21 / 22))
 
 
+def test_late_original_uses_preexisting_duplicate_cadence(dataset):
+    dataset(("subscription", [(day, -100) for day in (0, 21, 42, 64, 65)]))
+    duplicate, = _of_type("duplicate")
+    assert duplicate["stats"]["median_interval"] == 21
+    assert duplicate["source_tx_ids"] == ["tx0", "tx1", "tx2", "tx3", "tx4"]
+
+
 def test_price_increase_is_annualized(dataset):
     dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
     edge, = _of_type("price_increase")

@@ -104,6 +104,11 @@ def _duplicates(cp, payments, profiling, cfg):
                 continue
             baseline_start = dates.searchsorted(earlier.date - window)
             profile = _profile(_daily_totals(payments.iloc[baseline_start:j + 1]), profiling)
+            prior_end = dates.searchsorted(earlier.date)
+            if profile is None and prior_end:
+                prior_date = dates.iloc[prior_end - 1]
+                baseline_start = dates.searchsorted(prior_date - window)
+                profile = _profile(_daily_totals(payments.iloc[baseline_start:prior_end]), profiling)
             if profile is None or profile.median_interval <= cfg["min_median_interval_days"]:
                 continue
             gap = int((latest.date - earlier.date).days)
