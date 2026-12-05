@@ -99,6 +99,22 @@ def test_fit_requires_distinct_dates_and_stable_intervals(config):
     assert [(p.counterparty, p.interval_days, p.amount) for p in patterns] == [("stable", 7, 13.0)]
 
 
+def test_one_off_cycle_payment_does_not_erase_rent_or_shift_its_anchor(config):
+    rent_dates = ["2026-08-03", "2026-09-01", "2026-10-01", "2026-11-02"]
+    dates_with_two_off_cycle_payments = [*rent_dates, "2026-08-15", "2026-09-20"]
+    history = transactions(
+        *((date, -2200, "rent") for date in rent_dates),
+        ("2026-10-30", -180, "rent"),
+        *((date, -30, "irregular") for date in dates_with_two_off_cycle_payments),
+    )
+
+    patterns = forecast._fit_patterns(forecast._prepare(history), config)
+
+    assert len(patterns) == 1
+    assert (patterns[0].counterparty, patterns[0].interval_days, patterns[0].amount) == ("rent", 30, -2200.0)
+    assert patterns[0].last_date == pd.Timestamp("2026-11-02")
+
+
 def test_backtest_scopes_training_reserves_final_holdout_and_scores_naive(monkeypatch, config):
     dates = pd.date_range("2026-01-01", periods=57)
     rows = [(date, 100, "weekly") for date in dates[::7]]

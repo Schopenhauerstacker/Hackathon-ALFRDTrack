@@ -49,23 +49,61 @@ def _daily_balances(
     return closes.reindex(days).ffill().round(2)
 
 
-def _fit_patterns(transactions: pd.DataFrame, config: dict) -> list[_Pattern]:
+def _stable_interval(daily: pd.Series, tolerance: float) -> float | None:
+    gaps = daily.index.to_series().diff().dropna().dt.days
+    if gaps.empty:
+        return None
+    interval = gaps.median()
+    return interval if (gaps - interval).abs().max() <= tolerance else None
+
+
+def _recurring_observations(daily: pd.Series, config: dict) -> tuple[pd.Series, float] | None:
     profile = config["profiling"]
-    tolerance = profile["sigma_floor_days"] * config["pattern_monitor"]["sharp_break_z"]
+    sharp_break_z = config["pattern_monitor"]["sharp_break_z"]
+    tolerance = profile["sigma_floor_days"] * sharp_break_z
+    if len(daily) < profile["min_occurrences"]:
+        return None
+    interval = _stable_interval(daily, tolerance)
+    if interval is not None:
+        return daily, interval
+    if len(daily) == profile["min_occurrences"]:
+        return None
+
+    candidates = []
+    amount_outliers = []
+    for date, amount in daily.items():
+        retained = daily.drop(date)
+        interval = _stable_interval(retained, tolerance)
+        if interval is None:
+            continue
+        candidate = (retained, interval)
+        candidates.append(candidate)
+        median = retained.median()
+        sigma = max(
+            profile["mad_scale"] * (retained - median).abs().median(),
+            profile["sigma_floor_amount_pct"] * abs(median),
+        )
+        if abs(amount - median) > sharp_break_z * sigma:
+            amount_outliers.append(candidate)
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(amount_outliers) == 1:
+        return amount_outliers[0]
+    return None
+
+
+def _fit_patterns(transactions: pd.DataFrame, config: dict) -> list[_Pattern]:
     patterns = []
     for counterparty, group in transactions.groupby("counterparty"):
         daily = group.groupby("date")["amount"].sum()
-        daily = daily[daily != 0]
-        if len(daily) < profile["min_occurrences"]:
+        recurring = _recurring_observations(daily[daily != 0], config)
+        if recurring is None:
             continue
-        gaps = daily.index.to_series().diff().dropna().dt.days
-        if gaps.empty:
+        retained, interval = recurring
+        amount = float(retained.median())
+        if not amount:
             continue
-        interval = gaps.median()
-        amount = float(daily.median())
-        if not amount or (gaps - interval).abs().max() > tolerance:
-            continue
-        patterns.append(_Pattern(counterparty, daily.index[-1], int(interval + 0.5), amount))
+        patterns.append(_Pattern(counterparty, retained.index[-1], int(interval + 0.5), amount))
     return patterns
 
 
