@@ -20,11 +20,26 @@ LINE = "─" * 64
 
 
 def _rgb(r: int, g: int, b: int, s: str) -> str:
-    return f"\033[38;2;{r};{g};{b}m{s}\033[0m" if _SUPPORTS else s
+    if not (_SUPPORTS or os.environ.get("STANDIN_FORCE_COLOR") == "1"):
+        return s
+    return f"\033[38;2;{r};{g};{b}m{s}\033[0m"
+
+
+def _lerp3(t: float, stops: list[tuple]) -> tuple:
+    """Multi-stop RGB interpolation, t in [0,1]."""
+    if t <= 0:
+        return stops[0]
+    if t >= 1:
+        return stops[-1]
+    seg = t * (len(stops) - 1)
+    i = int(seg)
+    f = seg - i
+    return tuple(round(a + (b - a) * f) for a, b in zip(stops[i], stops[i + 1]))
 
 
 def logo() -> str:
-    """Three candlesticks, horizontal blue→green→lime truecolor gradient."""
+    """Three rising candlesticks: sky→emerald→lime gradient across the
+    chart, wicks a dimmer shade of each column's colour."""
     rows = [
         "            │",
         "       │   ███",
@@ -33,17 +48,18 @@ def logo() -> str:
         " ███   │    │",
         "  │    │    │",
     ]
-    c1, c2 = (56, 189, 248), (163, 230, 53)   # sky → lime
+    stops = [(56, 189, 248), (52, 211, 153), (190, 242, 100)]  # sky, emerald, lime
     w = 13
     out = []
-    for r_i, row in enumerate(rows):
+    for row in rows:
         line = ""
         for i, ch in enumerate(row):
             if ch == " ":
                 line += ch
                 continue
-            t = min(1.0, i / w)
-            c = tuple(round(a + (b - a) * t) for a, b in zip(c1, c2))
+            c = _lerp3(min(1.0, i / w), stops)
+            if ch == "│":                      # wick: dimmer shade
+                c = tuple(round(v * 0.55) for v in c)
             line += _rgb(*c, ch)
         out.append(line)
     text = [
