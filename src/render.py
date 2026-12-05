@@ -42,11 +42,9 @@ def logo() -> str:
     word, top and bottom, in a sky→emerald→lime gradient. EX trails off
     plain: the middle of the word is the chart."""
     rows = [
-        "      ┃",
-        "  ┃   ┃   ┃",
+        "  │   │   │",
         "  M   I   D   E X",
-        "  ┃   ┃   ┃",
-        "      ┃",
+        "  │   │   │",
     ]
     stops = [(56, 189, 248), (52, 211, 153), (190, 242, 100)]
     chart_end = 13                        # cols ≥ this are the plain "EX"
@@ -62,7 +60,7 @@ def logo() -> str:
                 line += dim(ch)
                 continue
             c = _lerp3(min(1.0, i / w), stops)
-            if ch == "┃":
+            if ch == "│":
                 c = tuple(round(v * 0.6) for v in c)
             else:
                 ch = f"\033[1m{ch}" if _SUPPORTS else ch   # bold bodies
