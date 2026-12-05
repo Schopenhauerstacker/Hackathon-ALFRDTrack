@@ -12,7 +12,12 @@ swe-2-1). If devin is unreachable the CLI keeps working on commands only.
 """
 from __future__ import annotations
 
+import os
 import sys
+
+# anchor cwd to the project root so `standin` works from any directory;
+# must run before src imports (agent.py reads config.yaml at import)
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 from src import export, render
 from src.agent import Agent
@@ -20,7 +25,7 @@ from src.llm import DevinCLI
 
 BANNER = r"""
   ┌──────────────────────────────────────────────┐
-  │   [NAME] — treasury analyst, not a dashboard  │
+  │  Stand-in — treasury analyst, not a dashboard │
   │   Larkhall Coffee Roasters · Keane & Keith    │
   └──────────────────────────────────────────────┘
 """
@@ -79,6 +84,8 @@ def client_view() -> None:
 
 
 def main() -> None:
+    # anchor cwd to the project root so `standin` works from any directory
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")

@@ -20,7 +20,8 @@ import yaml
 from src import export, render, tools
 from src.llm import DevinCLI, classify_intent
 
-_CFG = yaml.safe_load(open("config.yaml"))
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CFG = yaml.safe_load(open(os.path.join(_ROOT, "config.yaml")))
 ASK_MIN = _CFG["agent"]["ask_confidence_min"]
 ASK_MAX = _CFG["agent"]["ask_confidence_max"]
 
