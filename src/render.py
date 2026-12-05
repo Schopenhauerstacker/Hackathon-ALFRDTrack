@@ -24,6 +24,21 @@ def money(x: float) -> str:
     return f"{sign}£{abs(x):,.2f}"
 
 
+def sparkline(values, label: str = "") -> str:
+    """Inline unicode trend — texture, not evidence."""
+    ticks = "▁▂▃▄▅▆▇█"
+    vals = list(values)
+    if not vals:
+        return ""
+    lo, hi = min(vals), max(vals)
+    if hi == lo:
+        bars = ticks[3] * len(vals)
+    else:
+        bars = "".join(ticks[round((v - lo) / (hi - lo) * 7)] for v in vals)
+    tag = f"  {dim(label)}" if label else ""
+    return f"  {bars}{tag}"
+
+
 def confidence_tag(p: float, ask_min: float, ask_max: float) -> str:
     if p >= ask_max:
         return green(f"confidence {p:.0%} — will assert")
@@ -46,7 +61,8 @@ def briefing(total_ev: float, n_open: int, bt: dict) -> str:
     ])
 
 
-def edge_card(edge: dict, ask_min: float, ask_max: float) -> str:
+def edge_card(edge: dict, ask_min: float, ask_max: float,
+              spark: str = "") -> str:
     lines = [
         LINE,
         f"  {bold(edge['edge_id'])} · {cyan(edge['type'].replace('_', ' '))} · "
@@ -55,6 +71,8 @@ def edge_card(edge: dict, ask_min: float, ask_max: float) -> str:
         f"  =  EV {bold(money(edge['expected_value']))}   "
         f"[{confidence_tag(edge['probability'], ask_min, ask_max)}]",
     ]
+    if spark:
+        lines.append(spark)
     for fact in edge.get("explanation_facts", []):
         lines.append(f"    • {fact}")
     lines.append(LINE)
@@ -98,9 +116,10 @@ def help_text() -> str:
         "  explain               source transactions + stats for current edge",
         "  confirm|dismiss [why] verdict on current edge (dismiss may add an exception)",
         "  draft [email]         write a WhatsApp (or email) draft file — never sends",
-        "  chart                 save pattern PNG for current counterparty",
+        "  chart                 save + open pattern PNG for current counterparty",
         "  simulate ...          what-if, e.g. `simulate delay Nunhead Steam 21`",
         "  backtest              headline numbers + export folds CSV + chart",
+        "  pack                  compile outputs/report.pdf — the manager's pack",
         "  export                write review_queue.csv + evidence CSVs",
         "  queue                 all edges ranked",
         "  client                preview the client's view of the latest draft",

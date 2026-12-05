@@ -10,7 +10,10 @@ Contract rules enforced here:
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 
 import yaml
 
@@ -20,6 +23,19 @@ from src.llm import DevinCLI, classify_intent
 _CFG = yaml.safe_load(open("config.yaml"))
 ASK_MIN = _CFG["agent"]["ask_confidence_min"]
 ASK_MAX = _CFG["agent"]["ask_confidence_max"]
+
+
+def _open_file(path: str) -> None:
+    """Pop the file in the OS-native viewer. Best-effort, never fatal."""
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)  # noqa: S606
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+    except OSError:
+        pass
 
 
 class Agent:
@@ -48,7 +64,18 @@ class Agent:
         if edge is None:
             return render.green("Queue clear — no open edges.")
         self.current = edge
-        return render.edge_card(edge, ASK_MIN, ASK_MAX) + "\n" + self._ask_or_assert(edge)
+        return (render.edge_card(edge, ASK_MIN, ASK_MAX,
+                                 spark=self._spark(edge))
+                + "\n" + self._ask_or_assert(edge))
+
+    def _spark(self, edge: dict) -> str:
+        """Sparkline under the card: drift series if present, else amounts."""
+        series = edge.get("stats", {}).get("days_late_series")
+        if series:
+            return render.sparkline(series, "days late →")
+        tx = tools.load_transactions()
+        vals = tx.loc[tx["counterparty"] == edge["counterparty"], "amount"]
+        return render.sparkline(list(vals), "payments £")
 
     def _ask_or_assert(self, edge: dict) -> str:
         if ASK_MIN <= edge["probability"] <= ASK_MAX:
@@ -148,6 +175,36 @@ class Agent:
             paths.append(export.export_evidence(e, info["transactions"]))
         return render.green("  exported:\n    " + "\n    ".join(paths))
 
+    def pack(self) -> str:
+        """Compile the manager's PDF pack and pop it open."""
+        edges = tools.get_edges()
+        bt = tools.backtest_summary()
+        briefing = {
+            "Expected value at stake": render.money(
+                sum(e["expected_value"] for e in edges if e["status"] == "open")),
+            "Open edges": len([e for e in edges if e["status"] == "open"]),
+            "Backtest skill (7d)": bt.get("skill_7d"),
+            "Flow hit rate (2d)": bt.get("flow_hit_rate_2d"),
+            "Patterns / retired": f"{bt.get('n_patterns')} / {bt.get('n_retired')}",
+        }
+        pages = []
+        for e in edges:
+            chart = None
+            try:
+                chart = tools.plot_pattern(e["counterparty"])
+            except Exception:
+                pass
+            pages.append({"edge": e,
+                          "facts": e.get("explanation_facts", []),
+                          "chart": chart})
+        try:
+            bt_chart = tools.plot_backtest()
+        except Exception:
+            bt_chart = None
+        path = export.build_report(briefing, edges, pages, bt, bt_chart)
+        _open_file(path)
+        return render.green(f"  pack → {path}")
+
     def queue(self) -> str:
         rows = [f"  {e['edge_id']:<7}{e['type']:<15}{e['counterparty']:<24}"
                 f"{render.money(e['expected_value']):>10}  {e['status']}"
@@ -177,7 +234,11 @@ class Agent:
         if low == "chart":
             if not self.current:
                 return "No edge selected — try `next`."
-            return render.green(f"  chart → {tools.plot_pattern(self.current['counterparty'])}")
+            path = tools.plot_pattern(self.current["counterparty"])
+            _open_file(path)
+            return render.green(f"  chart → {path}")
+        if low == "pack":
+            return self.pack()
         if low.startswith("simulate") or low.startswith("what if"):
             return self._simulate_from_text(t)
         if low == "backtest":

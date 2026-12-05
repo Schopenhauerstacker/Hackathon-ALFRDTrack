@@ -86,3 +86,75 @@ def copy_chart(src_path: str) -> str:
     """Plots already write into outputs/charts; return the path unchanged so
     callers have one function to hand to the UI."""
     return src_path
+
+
+def build_report(briefing: dict, edges: list[dict],
+                 edge_pages: list[dict], backtest: dict,
+                 backtest_chart: str | None = None) -> str:
+    """Compile the manager's pack: outputs/report.pdf.
+
+    edge_pages items: {"edge": edge, "facts": [str], "chart": png path|None}
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib import image as mpimg
+
+    path = os.path.join("outputs", "report.pdf")
+    with PdfPages(path) as pdf:
+        # cover: briefing
+        fig = plt.figure(figsize=(8.27, 11.69))
+        fig.text(0.1, 0.9, "Treasury review pack", fontsize=20, weight="bold")
+        fig.text(0.1, 0.85, "Larkhall Coffee Roasters — Keane & Keith", fontsize=12)
+        y = 0.78
+        for k, v in briefing.items():
+            fig.text(0.1, y, f"{k}: {v}", fontsize=11)
+            y -= 0.035
+        pdf.savefig(fig); plt.close(fig)
+
+        # queue table
+        fig, ax = plt.subplots(figsize=(8.27, 11.69))
+        ax.axis("off")
+        ax.set_title("Review queue — ranked by expected value", fontsize=14)
+        rows = [[e["edge_id"], e["type"], e["counterparty"],
+                 f"{e['amount_at_stake']:.2f}", f"{e['probability']:.0%}",
+                 f"{e['expected_value']:.2f}", e["status"]] for e in edges]
+        ax.table(cellText=rows,
+                 colLabels=["id", "type", "counterparty", "at stake",
+                            "p", "EV", "status"],
+                 loc="center", cellLoc="left")
+        pdf.savefig(fig); plt.close(fig)
+
+        # one page per edge: facts + pattern chart
+        for page in edge_pages:
+            e = page["edge"]
+            fig = plt.figure(figsize=(8.27, 11.69))
+            fig.text(0.1, 0.93, f"{e['edge_id']} — {e['type']} — {e['counterparty']}",
+                     fontsize=14, weight="bold")
+            fig.text(0.1, 0.90, f"at stake £{e['amount_at_stake']:.2f} · "
+                     f"p {e['probability']:.0%} · EV £{e['expected_value']:.2f} · "
+                     f"{e['status']}", fontsize=10)
+            y = 0.85
+            for fact in page["facts"]:
+                fig.text(0.1, y, "• " + fact, fontsize=9, wrap=True)
+                y -= 0.04
+            if page.get("chart") and os.path.exists(page["chart"]):
+                ax = fig.add_axes([0.1, 0.08, 0.8, 0.45])
+                ax.imshow(mpimg.imread(page["chart"]))
+                ax.axis("off")
+            pdf.savefig(fig); plt.close(fig)
+
+        # backtest page
+        fig = plt.figure(figsize=(8.27, 11.69))
+        fig.text(0.1, 0.93, "Backtest", fontsize=14, weight="bold")
+        y = 0.88
+        for k, v in backtest.items():
+            fig.text(0.1, y, f"{k}: {v}", fontsize=10)
+            y -= 0.03
+        if backtest_chart and os.path.exists(backtest_chart):
+            ax = fig.add_axes([0.1, 0.1, 0.8, 0.5])
+            ax.imshow(mpimg.imread(backtest_chart))
+            ax.axis("off")
+        pdf.savefig(fig); plt.close(fig)
+    return path
