@@ -306,12 +306,11 @@ def test_comparison_forecast_is_unchanged_when_unseen_holdout_flows_change(confi
     assert (holdout.balances["comparison"] - holdout.balances["balance"]).tolist() == list(range(10, 141, 10))
 
 
-def test_idle_cash_can_be_disabled(monkeypatch, config):
+def test_idle_cash_is_disabled_by_default(monkeypatch):
     def unexpected_load():
         pytest.fail("Disabled cash optimization should not load transactions")
 
     monkeypatch.setattr(forecast, "load_transactions", unexpected_load)
-    config["cash_optimization"]["enabled"] = False
     assert forecast.cash_optimization() == {
         "enabled": False, "ladder": [], "total_investable": 0.0,
         "total_estimated_annual_gain": 0.0, "total_horizon_gain": 0.0,
@@ -434,6 +433,7 @@ def test_idle_cash_uses_monthly_outflow_if_mae_is_not_finite(monkeypatch, config
     assert result["edge"]["stats"]["mae_7d"] is None
 
 
+@pytest.mark.usefixtures("enabled_cash")
 def test_idle_cash_uses_worst_complete_30_day_net_outflow(monkeypatch, config):
     frame = transactions(
         ("2026-01-01", 800, "receipt"), ("2026-01-03", 200, "other receipt"),

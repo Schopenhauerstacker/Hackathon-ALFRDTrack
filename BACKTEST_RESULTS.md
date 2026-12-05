@@ -110,8 +110,8 @@ outflow. A delay shifts scheduled future dates without changing their amounts.
 
 ## Idle cash optimization
 
-Idle cash is enabled in the demo because the bank export establishes the
-opening balance. The default `rolling_30d_max_outflow` buffer is
+Idle cash is disabled by default following the six-month walk-forward
+backtest below. When enabled, the default `rolling_30d_max_outflow` buffer is
 **£13,046.27**, from **2026-09-26 through 2026-10-25**, inclusive. This was the
 largest net outflow among 154 complete 30-calendar-day windows: 58 bank lines
 in that window totalled £34,721.06 in debits and £21,674.79 in credits.
@@ -495,5 +495,9 @@ python -c 'from pprint import pprint; from src.forecast import monthly_confirmat
 python -c 'from pprint import pprint; from src.forecast import cash_optimization; pprint(cash_optimization())'
 python -c 'from src.plots import plot_backtest, plot_pattern; print(plot_backtest()); print(plot_pattern("stripe"))'
 ```
+
+To reproduce the historical idle cash ladder above, set
+`cash_optimization.enabled: true` before running the `cash_optimization()`
+command; leave it off for the demo.
 
 The charts are generated at `outputs/backtest.png` and `outputs/pattern_stripe.png`.

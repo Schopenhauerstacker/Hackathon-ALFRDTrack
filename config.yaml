@@ -38,7 +38,7 @@ forecast:
   horizon_days: 60
 
 cash_optimization:
-  enabled: true
+  enabled: false
   buffer_rule: "rolling_30d_max_outflow"
   buffer_window_days: 30
   rate: 0.045                  # indicative annualised yield

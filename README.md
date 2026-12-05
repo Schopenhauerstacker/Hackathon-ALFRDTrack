@@ -30,3 +30,13 @@ CONTRACT.md are shared by all tasks and must not change without telling the team
 - Code freeze 14:15
 - Demo video recorded 14:15 to 14:45
 - Submission on BuilderBase by 14:50 (deadline 15:00)
+
+## Idle cash backtest
+
+The six-month backtest would have earned £275.43 in interest at an assumed 4.5%.<br>
+Available cash would have gone below zero in 6 of 20 investments.<br>
+The agent therefore does not recommend investing idle cash.
+
+## Next steps
+
+- a minimum buffer floor before any investment
