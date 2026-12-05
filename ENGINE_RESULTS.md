@@ -20,14 +20,31 @@ individual outflows. Price-increase amounts are annualized changes in cash
 outflow, not proof of a unit-price change. A lone anomalous observation puts a
 pattern on watch; a retirement requires corroboration.
 
-All detectors use confidence `n / (n + 1) × strength / (strength + 1)`, where
-`n` is the number of baseline transactions. Strength is the historical-to-pair
-gap ratio for duplicates (using a one-day divisor for a same-day pair), the
-effective amount z-score for price increases, the delay CUSUM for client drift,
-and the maximum of the absolute z-score, CUSUM and recent watch-deviation count
-for pattern breaks. Expected value is confidence times amount at stake.
+## Walk-forward probability calibration
 
-## `python -m src.edges`
+Starting at the configured 56-day training span, the engine advances the end
+of the expanding training prefix by 14 days. It records each distinct alert at
+the first cutoff where the detector flags it, without seeing future transactions.
+Subsequent observations in each outcome window run up to the greater of 14 days
+or two estimated payment intervals, clipped to the end of the dataset. Tests of
+persistence use the first two later postings when available. An alert without an
+observable outcome is excluded; the absence of a scheduled payment can itself be
+observed once its grace period has elapsed.
+
+A later amount above the original threshold confirms a price increase; longer
+payment intervals confirm late-client drift; continuation in the flagged
+direction (or continued absence) confirms a pattern break. A later close pair of
+similar outflows confirms recurrence of a suspected duplicate. These are
+persistence labels, not human-confirmed judgments. For each detector,
+probability is confirmed/evaluated on this client (0.00 when no alert was
+evaluable); expected value is probability times stake.
+
+| Detector | Confirmed / evaluated | Probability |
+| --- | ---: | ---: |
+| Duplicate | 0 / 0 | 0.00 |
+| Price increase | 4 / 5 | 0.80 |
+| Client drift | 3 / 4 | 0.75 |
+| Pattern break | 6 / 14 | 0.43 |
 
 ### Larkhall source audit
 
@@ -46,37 +63,39 @@ All corroborating and merged source IDs are kept. Seven alerts survived the scre
 - Tulse Hill: two subsequent gaps were 24 and 19 days versus a ten-day baseline.
 - Little Fern: two subsequent gaps were both 24 days versus a 15-day baseline.
 
+## `python -m src.edges`
+
 ```text
-price_increase | meridian green coffee | EV £36,765.45 | stake £61,852.90 | p=0.59
+price_increase | meridian green coffee | EV £49,482.32 | stake £61,852.90 | p=0.80
   Outflow on 2026-11-13 was £11377.44, versus a median of £6124.18.
   At the observed cadence, the 85.8% increase adds £61852.90 annually.
   The recurring payment pattern also retired.
   Source IDs: lar-bank-202609-0035, lar-bank-202609-0037, lar-bank-202610-0027, lar-bank-202610-0028, lar-bank-202611-0027, lar-bank-202611-0028, lar-bank-202606-0019, lar-bank-202606-0020, lar-bank-202607-0035, lar-bank-202607-0037, lar-bank-202608-0030, lar-bank-202608-0033
-price_increase | altiplano coffee traders | EV £12,984.84 | stake £23,499.04 | p=0.55
+price_increase | altiplano coffee traders | EV £18,799.23 | stake £23,499.04 | p=0.80
   Outflow on 2026-11-16 was £7785.17, versus a median of £5724.98.
   At the observed cadence, the 36.0% increase adds £23499.04 annually.
   The recurring payment pattern also retired.
   Source IDs: lar-bank-202609-0043, lar-bank-202609-0044, lar-bank-202610-0035, lar-bank-202610-0036, lar-bank-202611-0037, lar-bank-202611-0038, lar-bank-202606-0025, lar-bank-202606-0026, lar-bank-202607-0045, lar-bank-202607-0047, lar-bank-202608-0037, lar-bank-202608-0040
-pattern_break | stripe | EV £1,166.09 | stake £1,671.64 | p=0.70
-  The payment on 2026-07-10 deviated by 2.82 effective standard deviations.
-  The pattern retired after 2 recent watch deviations with CUSUM 6.81.
-  The baseline was £1671.64 every 7 days.
-  Source IDs: lar-bank-202606-0006, lar-bank-202606-0016, lar-bank-202606-0029, lar-bank-202606-0040, lar-bank-202607-0009, lar-bank-202607-0027, lar-bank-202607-0040, lar-bank-202607-0052
-client_drift | pilgrim coffee house | EV £1,142.55 | stake £1,629.35 | p=0.70
+client_drift | pilgrim coffee house | EV £1,222.01 | stake £1,629.35 | p=0.75
   The receipt on 2026-09-18 arrived 24 days after the baseline schedule.
   The late-payment CUSUM reached 7.10; the typical receipt is £1629.35.
   The recurring payment pattern also retired.
   Source IDs: lar-bank-202606-0037, lar-bank-202607-0003, lar-bank-202607-0043, lar-bank-202607-0062, lar-bank-202608-0041, lar-bank-202609-0002, lar-bank-202609-0045, lar-bank-202610-0009, lar-bank-202610-0056, lar-bank-202606-0003
-price_increase | dashline couriers | EV £798.36 | stake £1,277.50 | p=0.62
+price_increase | dashline couriers | EV £1,022.00 | stake £1,277.50 | p=0.80
   Outflow on 2026-11-27 was £613.00, versus a median of £504.50.
   At the observed cadence, the 21.5% increase adds £1277.50 annually.
   The recurring payment pattern also retired.
   Source IDs: lar-bank-202610-0016, lar-bank-202610-0017, lar-bank-202611-0019, lar-bank-202611-0020, lar-bank-202611-0063, lar-bank-202611-0064, lar-bank-202607-0024, lar-bank-202607-0025, lar-bank-202608-0023, lar-bank-202608-0024, lar-bank-202609-0026, lar-bank-202609-0027
-client_drift | tulse hill roost | EV £663.52 | stake £979.65 | p=0.68
+client_drift | tulse hill roost | EV £734.74 | stake £979.65 | p=0.75
   The receipt on 2026-10-12 arrived 19 days after the baseline schedule.
   The late-payment CUSUM reached 5.52; the typical receipt is £979.65.
   Source IDs: lar-bank-202607-0055, lar-bank-202608-0004, lar-bank-202608-0049, lar-bank-202609-0012, lar-bank-202609-0056, lar-bank-202610-0021, lar-bank-202611-0010, lar-bank-202611-0052
-client_drift | little fern | EV £560.78 | stake £917.80 | p=0.61
+pattern_break | stripe | EV £716.42 | stake £1,671.64 | p=0.43
+  The payment on 2026-07-10 deviated by 2.82 effective standard deviations.
+  The pattern retired after 2 recent watch deviations with CUSUM 6.81.
+  The baseline was £1671.64 every 7 days.
+  Source IDs: lar-bank-202606-0006, lar-bank-202606-0016, lar-bank-202606-0029, lar-bank-202606-0040, lar-bank-202607-0009, lar-bank-202607-0027, lar-bank-202607-0040, lar-bank-202607-0052
+client_drift | little fern | EV £688.35 | stake £917.80 | p=0.75
   The receipt on 2026-10-09 arrived 7 days after the baseline schedule.
   The late-payment CUSUM reached 4.40; the typical receipt is £917.80.
   The recurring payment pattern also retired.

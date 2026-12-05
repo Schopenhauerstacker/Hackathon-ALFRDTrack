@@ -55,7 +55,7 @@ def test_third_regular_payment_can_be_the_original_of_a_duplicate(dataset, repea
     duplicate, = _of_type("duplicate")
     assert duplicate["source_tx_ids"] == ["tx0", "tx1", "tx2", "tx3"]
     assert duplicate["stats"]["median_interval"] == 21
-    assert duplicate["probability"] == pytest.approx((3 / 4) * (21 / 22))
+    assert duplicate["stats"]["baseline_transactions"] == 3
 
 
 def test_late_original_uses_preexisting_duplicate_cadence(dataset):
@@ -71,6 +71,17 @@ def test_price_increase_is_annualized(dataset):
     assert edge["amount_at_stake"] == pytest.approx(20 * 365 / 7)
     assert edge["expected_value"] == edge["amount_at_stake"] * edge["probability"]
     assert edge["stats"]["median_amount"] == 100
+
+
+def test_walk_forward_probability_counts_only_later_confirmations(dataset):
+    initial = [(0, -100), (7, -100), (14, -100), (21, -120)]
+    dataset(("persistent supplier", initial + [(28, -120), (35, -120)]),
+            ("recovered supplier", initial + [(28, -100), (35, -100)]),
+            overrides={"backtest": {"train_days": 22, "test_days": 7, "step_days": 35}})
+    edge, = _of_type("price_increase")
+    assert edge["counterparty"] == "persistent supplier"
+    assert edge["stats"]["calibration"] == {"confirmed": 1, "evaluated": 2}
+    assert edge["probability"] == 0.5
 
 
 def test_slow_client_drift_uses_cusum_not_early_receipts(dataset):

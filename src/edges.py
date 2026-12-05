@@ -59,10 +59,7 @@ def _profile(history, cfg):
     )
 
 
-def _edge(kind, counterparty, stake, strength, profile, observed_ids, facts, **stats):
-    # More supporting transactions and stronger evidence independently raise confidence.
-    n = len(profile.source_ids)
-    probability = (n / (n + 1)) * (strength / (strength + 1))
+def _edge(kind, counterparty, stake, profile, observed_ids, facts, **stats):
     ids = list(dict.fromkeys([*profile.source_ids, *observed_ids]))
     identity = json.dumps([kind, counterparty, ids], separators=(",", ":"))
     return {
@@ -70,14 +67,15 @@ def _edge(kind, counterparty, stake, strength, profile, observed_ids, facts, **s
         "type": kind,
         "counterparty": counterparty,
         "amount_at_stake": float(stake),
-        "probability": float(probability),
-        "expected_value": float(probability * stake),
+        "probability": 0.0,
+        "expected_value": 0.0,
         "source_tx_ids": ids,
         "stats": {
             "median_amount": profile.median_amount, "mad_amount": profile.mad_amount,
             "sigma_eff_amount": profile.sigma_amount, "median_interval": profile.median_interval,
             "mad_interval": profile.mad_interval, "sigma_eff_days": profile.sigma_interval,
-            "usual_day_of_month": profile.usual_day, **stats,
+            "usual_day_of_month": profile.usual_day, "baseline_transactions": len(profile.source_ids),
+            **stats,
         },
         "explanation_facts": facts,
         "status": "open",
@@ -113,11 +111,12 @@ def _duplicates(cp, payments, profiling, cfg):
                 continue
             gap = int((latest.date - earlier.date).days)
             yield _edge(
-                "duplicate", cp, amount, profile.median_interval / max(gap, 1),
+                "duplicate", cp, amount,
                 profile, [earlier.tx_id, latest.tx_id], [
                     f"Payments of £{abs(earlier.amount):.2f} and £{amount:.2f} posted {gap} days apart.",
                     f"Past payments were typically {profile.median_interval:g} days apart.",
                 ], gap_days=gap, relative_amount_difference=relative_difference,
+                observed_through=latest.date.date().isoformat(),
             )
             break
 
@@ -131,10 +130,11 @@ def _price_increase(cp, date, latest, profile, cfg):
         return None
     stake = increase * 365 / profile.median_interval
     return _edge(
-        "price_increase", cp, stake, increase / profile.sigma_amount, profile, latest.ids, [
+        "price_increase", cp, stake, profile, latest.ids, [
             f"Outflow on {date.date()} was £{latest.amount:.2f}, versus a median of £{profile.median_amount:.2f}.",
             f"At the observed cadence, the {increase_pct:.1%} increase adds £{stake:.2f} annually.",
         ], latest_amount=float(latest.amount), increase_pct=increase_pct,
+        observed_through=date.date().isoformat(),
     )
 
 
@@ -159,7 +159,7 @@ def _client_drift(cp, daily, profiles, cfg):
         z_history.append(float(delay_z))
         if previous_cusum <= cfg["cusum_threshold"] < cusum:
             result = _edge(
-                "client_drift", cp, profile.median_amount, cusum, profile, ids, [
+                "client_drift", cp, profile.median_amount, profile, ids, [
                     f"The receipt on {date.date()} arrived {delay:g} days after the baseline schedule.",
                     f"The late-payment CUSUM reached {cusum:.2f}; the typical receipt is £{profile.median_amount:.2f}.",
                 ], delay_days=float(delay), cusum=float(cusum), z_history=z_history.copy(),
@@ -206,7 +206,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
             else f"The payment on {date.date()} deviated by {abs(z):.2f} effective standard deviations."
         )
         return _edge(
-            "pattern_break", cp, profile.median_amount, max(abs(z), cusum, deviations),
+            "pattern_break", cp, profile.median_amount,
             profile, ids, [
                 evidence,
                 f"The pattern retired after {deviations} recent watch deviations with CUSUM {cusum:.2f}.",
@@ -263,9 +263,11 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
     return None
 
 
-def _follow_up(edge, daily, limit, watch_z, drift_z):
+def _follow_up(edge, daily, limit, watch_z, drift_z, after=None):
     stats = edge["stats"]
     cutoff = pd.Timestamp(stats["observed_through"])
+    if after is not None:
+        cutoff = max(cutoff, after)
     intervals = daily.index.to_series().diff() / DAY
     future = daily.loc[daily.index > cutoff].head(limit)
     timing_z = (intervals.reindex(future.index) - (
@@ -371,15 +373,87 @@ def _load_feedback():
     return {"verdicts": {}, "exceptions": [], "intervals": {}}
 
 
+def _calibration_outcome(edge, frame, cutoff, end, config):
+    kind, stats = edge["type"], edge["stats"]
+    matches = frame["counterparty"].eq(edge["counterparty"])
+    sign = frame["amount"].lt(0) if stats["direction"] == "outflow" else frame["amount"].gt(0)
+    flow = frame.loc[matches & sign & frame["date"].le(end)].sort_values(["date", "tx_id"])
+    future = flow.loc[flow["date"].gt(cutoff)]
+    monitor = config["pattern_monitor"]
+    detectors = config["detectors"]
+    if kind == "duplicate":
+        if future.empty:
+            return None
+        cfg = detectors["duplicate"]
+        for i, latest in enumerate(future.itertuples(index=False)):
+            nearby = future.iloc[:i]
+            nearby = nearby.loc[nearby["date"].gt(latest.date - cfg["max_gap_days"] * DAY)]
+            earlier = nearby["amount"].abs()
+            if ((earlier - abs(latest.amount)).abs() <= cfg["amount_tolerance_pct"] * earlier).any():
+                return True
+        return False if end >= future.iloc[0].date + cfg["max_gap_days"] * DAY else None
+
+    daily = _daily_totals(flow)
+    if kind == "price_increase":
+        amounts = daily.loc[daily.index > cutoff, "amount"].head(monitor["watch_deviations"])
+        minimum = stats["median_amount"] * (1 + detectors["price_increase"]["min_increase_pct"])
+        return bool(amounts.gt(minimum).all()) if not amounts.empty else None
+
+    continued, _ = _follow_up(edge, daily, monitor["watch_deviations"], monitor["watch_z"],
+                              detectors["client_drift"]["follow_up_drift_z"], after=cutoff)
+    if continued:
+        return all(continued)
+    if kind == "pattern_break" and stats["driver"] == "missing":
+        expected = max(cutoff, pd.Timestamp(stats["observed_through"])) + (
+            (stats.get("interval_override") or stats["median_interval"])
+            + monitor["missing_payment_sigma"] * stats["sigma_eff_days"]
+        ) * DAY
+        if end > expected:
+            return True
+    return None
+
+
+def _calibrate(frame, config):
+    outcomes = {}
+    if frame.empty:
+        return outcomes
+    cfg = config["backtest"]
+    cutoff = frame["date"].min() + (cfg["train_days"] - 1) * DAY
+    last_date = frame["date"].max()
+    seen = set()
+    while cutoff + cfg["test_days"] * DAY <= last_date:
+        train = frame.loc[frame["date"].le(cutoff)]
+        for edge in _detect(train, config, {}):
+            if edge["edge_id"] in seen:
+                continue
+            seen.add(edge["edge_id"])
+            days = max(cfg["test_days"], edge["stats"]["median_interval"] *
+                       config["pattern_monitor"]["watch_deviations"])
+            end = min(cutoff + days * DAY, last_date)
+            confirmed = _calibration_outcome(edge, frame, cutoff, end, config)
+            if confirmed is not None:
+                hits, total = outcomes.get(edge["type"], (0, 0))
+                outcomes[edge["type"]] = hits + int(confirmed), total + 1
+        cutoff += cfg["step_days"] * DAY
+    return outcomes
+
+
 def get_edges() -> list[dict]:
     feedback = _load_feedback()
     config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    edges = _detect(load_transactions(), config, feedback["intervals"])
+    frame = load_transactions()
+    edges = _detect(frame, config, feedback["intervals"])
+    calibration = _calibrate(frame, config)
     exceptions = {(entry["counterparty"], entry["rule"]) for entry in feedback["exceptions"]}
     visible = []
     for edge in edges:
         verdict = feedback["verdicts"].get(edge["edge_id"], {}).get("verdict", "open")
         if verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
+            hits, total = calibration.get(edge["type"], (0, 0))
+            probability = hits / total if total else 0.0
+            edge["probability"] = probability
+            edge["expected_value"] = probability * edge["amount_at_stake"]
+            edge["stats"]["calibration"] = {"confirmed": hits, "evaluated": total}
             visible.append({**edge, "status": verdict})
     return sorted(_merge_pattern_breaks(visible), key=lambda edge: (-edge["expected_value"], edge["edge_id"]))
 
