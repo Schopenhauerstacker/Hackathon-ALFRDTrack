@@ -1,0 +1,111 @@
+"""Terminal rendering. Plain ANSI — no extra deps, projector-safe."""
+from __future__ import annotations
+
+import os
+import sys
+
+_SUPPORTS = sys.stdout.isatty() and os.environ.get("TERM", "") != "dumb"
+
+def _c(code: str, s: str) -> str:
+    return f"\033[{code}m{s}\033[0m" if _SUPPORTS else s
+
+def bold(s):    return _c("1", s)
+def dim(s):     return _c("2", s)
+def red(s):     return _c("31", s)
+def green(s):   return _c("32", s)
+def yellow(s):  return _c("33", s)
+def cyan(s):    return _c("36", s)
+
+LINE = "─" * 64
+
+
+def money(x: float) -> str:
+    sign = "-" if x < 0 else ""
+    return f"{sign}£{abs(x):,.2f}"
+
+
+def confidence_tag(p: float, ask_min: float, ask_max: float) -> str:
+    if p >= ask_max:
+        return green(f"confidence {p:.0%} — will assert")
+    if p >= ask_min:
+        return yellow(f"confidence {p:.0%} — will ask")
+    return red(f"confidence {p:.0%} — low, ask required")
+
+
+def briefing(total_ev: float, n_open: int, bt: dict) -> str:
+    return "\n".join([
+        LINE,
+        bold("  TREASURY BRIEFING — Larkhall Coffee Roasters"),
+        LINE,
+        f"  Expected value at stake : {bold(money(total_ev))}",
+        f"  Open edges              : {n_open}",
+        f"  Backtest skill (7d)     : {bt.get('skill_7d', 'n/a'):.2f}" if isinstance(bt.get('skill_7d'), float) else f"  Backtest skill (7d)     : {bt.get('skill_7d','n/a')}",
+        f"  Flows within 2 days     : {bt.get('flow_hit_rate_2d', 'n/a'):.0%}" if isinstance(bt.get('flow_hit_rate_2d'), float) else f"  Flows within 2 days     : {bt.get('flow_hit_rate_2d','n/a')}",
+        f"  Patterns / retired      : {bt.get('n_patterns','?')} / {bt.get('n_retired','?')}",
+        LINE,
+    ])
+
+
+def edge_card(edge: dict, ask_min: float, ask_max: float) -> str:
+    lines = [
+        LINE,
+        f"  {bold(edge['edge_id'])} · {cyan(edge['type'].replace('_', ' '))} · "
+        f"{edge['counterparty']}",
+        f"  at stake {money(edge['amount_at_stake'])}  ×  {edge['probability']:.0%}"
+        f"  =  EV {bold(money(edge['expected_value']))}   "
+        f"[{confidence_tag(edge['probability'], ask_min, ask_max)}]",
+    ]
+    for fact in edge.get("explanation_facts", []):
+        lines.append(f"    • {fact}")
+    lines.append(LINE)
+    return "\n".join(lines)
+
+
+def evidence_table(transactions) -> str:
+    head = f"  {'tx_id':<24}{'date':<12}{'amount':>12}  description"
+    rows = [head, "  " + "-" * (len(head) + 20)]
+    for _, r in transactions.iterrows():
+        rows.append(
+            f"  {r['tx_id']:<24}{str(r['date'].date()):<12}"
+            f"{money(float(r['amount'])):>12}  {r['description']}"
+        )
+    return "\n".join(rows)
+
+
+def whatsapp_frame(body: str) -> str:
+    """Render a draft the way the client sees it — a phone-shaped bubble."""
+    width = 46
+    words, lines, cur = body.split(), [], ""
+    for w in words:
+        if len(cur) + len(w) + 1 > width:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        lines.append(cur)
+    top = "  ┌" + "─" * (width + 4) + "┐"
+    out = [dim("  Maya's phone (preview — not sent)"), top]
+    out += [f"  │  {l:<{width}}  │" for l in lines]
+    out.append("  └" + "─" * (width + 4) + "┘")
+    return "\n".join(out)
+
+
+def help_text() -> str:
+    return "\n".join([
+        bold("Commands"),
+        "  next                  next open edge, highest EV first",
+        "  explain               source transactions + stats for current edge",
+        "  confirm|dismiss [why] verdict on current edge (dismiss may add an exception)",
+        "  draft [email]         write a WhatsApp (or email) draft file — never sends",
+        "  chart                 save pattern PNG for current counterparty",
+        "  simulate ...          what-if, e.g. `simulate delay Nunhead Steam 21`",
+        "  backtest              headline numbers + export folds CSV + chart",
+        "  export                write review_queue.csv + evidence CSVs",
+        "  queue                 all edges ranked",
+        "  client                preview the client's view of the latest draft",
+        "  help | quit",
+        "",
+        dim("Free text also works — it's routed through `devin -p` for intent,"),
+        dim("with a keyword fallback if the model is unreachable."),
+    ])
