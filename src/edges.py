@@ -218,11 +218,12 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
         expected = scheduled if scheduled is not None else profile.expected_date(previous, interval)
         grace = cfg["missing_payment_sigma"] * profile.sigma_interval * DAY
         next_expected = profile.expected_date(expected, interval)
-        # A late arrival represents one observation; only count fully skipped cycles separately.
-        while date > (expected if terminal else next_expected) + grace:
+        skipped = False
+        while date > expected + grace and (terminal or date >= next_expected):
             edge = observe(expected + grace, cfg["missing_payment_sigma"], [], True, previous)
             if edge:
                 return edge
+            skipped = True
             expected = next_expected
             next_expected = profile.expected_date(expected, interval)
         if not terminal:
@@ -232,7 +233,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
             edge = observe(date, max((time_z, amount_z), key=abs), row.ids, False, previous)
             if edge:
                 return edge
-            scheduled = next_expected
+            scheduled = profile.expected_date(date, interval) if skipped else next_expected
     return None
 
 
