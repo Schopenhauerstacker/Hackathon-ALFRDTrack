@@ -34,6 +34,11 @@ forecast:
   buffer: null                 # null = 0.5 * average monthly outflow
   horizon_days: 60
 
+cash_optimization:
+  rate: 0.045                  # indicative annualised yield
+  k: 2.0                       # buffer multiplier on 7-day backtest MAE
+  horizons: [7, 30, 90]
+
 backtest:
   train_days: 56
   test_days: 14

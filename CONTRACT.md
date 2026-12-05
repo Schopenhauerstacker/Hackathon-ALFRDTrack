@@ -34,7 +34,7 @@ Edge dict schema:
 
     {
       "edge_id": str,
-      "type": "duplicate" | "price_increase" | "client_drift" | "pattern_break",
+      "type": "duplicate" | "price_increase" | "client_drift" | "pattern_break" | "idle_cash",
       "counterparty": str,
       "amount_at_stake": float,
       "probability": float,          # 0 to 1
@@ -62,6 +62,7 @@ Feedback is persisted in data/feedback.json.
 
     forecast_balance(start_balance: float | None, days: int, scenario: list[dict] | None) -> DataFrame(date, balance)
     simulate(scenario: list[dict]) -> {"min_balance": float, "min_date": str, "days_below_buffer": int, "buffer": float}
+    cash_optimization() -> dict   # ladder, buffer, indicative gains, and idle_cash Edge
 
 scenario items:
 

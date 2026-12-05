@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 
 import pandas as pd
@@ -15,6 +16,7 @@ except ModuleNotFoundError as exc:
 
 
 ROOT = Path(__file__).resolve().parents[1]
+_Flow = tuple[pd.Timestamp, str | None, float]
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,7 @@ class _Pattern:
     last_date: pd.Timestamp
     interval_days: int
     amount: float
+    source_tx_ids: tuple[str, ...]
 
 
 def _config() -> dict:
@@ -105,13 +108,14 @@ def _fit_patterns(transactions: pd.DataFrame, config: dict) -> list[_Pattern]:
         amount = float(retained.median())
         if not amount:
             continue
-        patterns.append(_Pattern(counterparty, retained.index[-1], int(interval + 0.5), amount))
+        source_ids = tuple(group.loc[group["date"].isin(retained.index), "tx_id"]) if "tx_id" in group else ()
+        patterns.append(_Pattern(counterparty, retained.index[-1], int(interval + 0.5), amount, source_ids))
     return patterns
 
 
 def _scheduled_flows(
     patterns: list[_Pattern], as_of: pd.Timestamp, end: pd.Timestamp, scenario: list[dict] | None = None
-) -> list[tuple[pd.Timestamp, str | None, float]]:
+) -> list[_Flow]:
     delays = {}
     removed = set()
     flows = []
@@ -150,7 +154,7 @@ def _scheduled_flows(
 def _project(
     start_balance: float,
     dates: pd.DatetimeIndex,
-    flows: list[tuple[pd.Timestamp, str | None, float]],
+    flows: list[_Flow],
 ) -> pd.DataFrame:
     daily_amount = pd.Series(0.0, index=dates)
     for date, _, amount in flows:
@@ -158,9 +162,9 @@ def _project(
     return pd.DataFrame({"date": dates, "balance": (start_balance + daily_amount.cumsum()).round(2).to_numpy()})
 
 
-def _forecast(
+def _forecast_projection(
     transactions: pd.DataFrame, config: dict, start_balance: float | None, days: int, scenario: list[dict] | None
-) -> pd.DataFrame:
+) -> tuple[pd.DataFrame, list[_Pattern], list[_Flow]]:
     if days < 0:
         raise ValueError("Forecast days cannot be negative")
     if transactions.empty:
@@ -170,30 +174,130 @@ def _forecast(
         start_balance = _daily_balances(transactions, config["forecast"]["start_balance"]).iloc[-1]
     dates = pd.date_range(as_of + pd.Timedelta(days=1), periods=days)
     end = as_of + pd.Timedelta(days=days)
-    flows = _scheduled_flows(_fit_patterns(transactions, config), as_of, end, scenario)
-    return _project(float(start_balance), dates, flows)
+    patterns = _fit_patterns(transactions, config)
+    flows = _scheduled_flows(patterns, as_of, end, scenario)
+    return _project(float(start_balance), dates, flows), patterns, flows
 
 
 def forecast_balance(start_balance: float | None, days: int, scenario: list[dict] | None) -> pd.DataFrame:
-    return _forecast(_prepare(load_transactions()), _config(), start_balance, days, scenario)
+    forecast, _, _ = _forecast_projection(_prepare(load_transactions()), _config(), start_balance, days, scenario)
+    return forecast
+
+
+def _existing_buffer(transactions: pd.DataFrame, config: dict) -> tuple[float, str]:
+    buffer = config["forecast"]["buffer"]
+    if buffer is not None:
+        return round(float(buffer), 2), "config_buffer"
+    months = transactions["date"].dt.to_period("M")
+    monthly_outflow = (-transactions["amount"].clip(upper=0)).groupby(months).sum()
+    observed_months = pd.period_range(months.min(), months.max(), freq="M")
+    buffer = monthly_outflow.reindex(observed_months, fill_value=0).mean() / 2
+    return round(float(buffer), 2), "half_avg_monthly_outflow"
 
 
 def simulate(scenario: list[dict]) -> dict:
     transactions = _prepare(load_transactions())
     config = _config()
     settings = config["forecast"]
-    forecast = _forecast(transactions, config, None, settings["horizon_days"], scenario)
-    buffer = settings["buffer"]
-    if buffer is None:
-        months = transactions["date"].dt.to_period("M")
-        monthly_outflow = (-transactions["amount"].clip(upper=0)).groupby(months).sum()
-        observed_months = pd.period_range(months.min(), months.max(), freq="M")
-        buffer = monthly_outflow.reindex(observed_months, fill_value=0).mean() / 2
-    buffer = round(float(buffer), 2)
+    forecast, _, _ = _forecast_projection(transactions, config, None, settings["horizon_days"], scenario)
+    buffer, _ = _existing_buffer(transactions, config)
     minimum = forecast.loc[forecast["balance"].idxmin()]
     return {
         "min_balance": float(minimum["balance"]),
         "min_date": minimum["date"].date().isoformat(),
         "days_below_buffer": int((forecast["balance"] < buffer).sum()),
         "buffer": buffer,
+    }
+
+
+def _cash_backtest(transactions: pd.DataFrame, config: dict) -> tuple[float | None, list[float]]:
+    # The backtest imports the shared recurring forecasting helpers from this module.
+    try:
+        from .backtest import _recurring_backtest
+
+        results, folds = _recurring_backtest(transactions, config)
+    except Exception:
+        return None, []
+    mae_7d = results["mean"]["mae_7d"]
+    if not folds or mae_7d is None or not isfinite(mae_7d):
+        return None, []
+    return mae_7d, [float(fold.balances["balance"].min()) for fold in folds]
+
+
+def cash_optimization() -> dict:
+    transactions = _prepare(load_transactions())
+    config = _config()
+    settings = config["cash_optimization"]
+    rate, k = float(settings["rate"]), float(settings["k"])
+    horizons = sorted(settings.get("horizons", (7, 30, 90)), reverse=True)
+    forecast, patterns, flows = _forecast_projection(transactions, config, None, horizons[0], None)
+    mae_7d, fold_minima = _cash_backtest(transactions, config)
+    if mae_7d is None:
+        buffer, buffer_rule = _existing_buffer(transactions, config)
+    else:
+        buffer, buffer_rule = k * mae_7d, "backtest_mae_7d"
+
+    ladder = []
+    low_dates = []
+    total_investable = 0.0
+    for horizon in horizons:
+        minimum = forecast.loc[forecast["balance"].iloc[:horizon].idxmin()]
+        min_balance, min_date = float(minimum["balance"]), minimum["date"]
+        low_dates.append(min_date)
+        investable = max(0.0, min_balance - buffer)
+        amount = investable - total_investable
+        total_investable = investable
+        annualized_gain = amount * rate
+        ladder.append({
+            "horizon_days": horizon,
+            "amount": amount,
+            "min_balance": min_balance,
+            "min_date": min_date.date().isoformat(),
+            "estimated_gain": annualized_gain * horizon / 365,
+            "annualized_gain": annualized_gain,
+        })
+
+    total_estimated_annual_gain = total_investable * rate
+    total_horizon_gain = sum(rung["estimated_gain"] for rung in ladder)
+    folds_above_buffer = sum(minimum > buffer for minimum in fold_minima)
+    n_folds = len(fold_minima)
+    probability = folds_above_buffer / n_folds if n_folds else 0.0
+    last_low = max(low_dates)
+    outflow_parties = {party for date, party, amount in flows if date <= last_low and amount < 0}
+    source_tx_ids = list(dict.fromkeys(
+        tx_id for pattern in patterns if pattern.counterparty in outflow_parties for tx_id in pattern.source_tx_ids
+    ))
+    evidence = (
+        f"Forecast minimums stayed above the buffer in {folds_above_buffer} of {n_folds} development folds."
+        if n_folds else "No usable backtest was available to estimate the share of folds above the buffer."
+    )
+    return {
+        "ladder": ladder,
+        "total_investable": total_investable,
+        "total_estimated_annual_gain": total_estimated_annual_gain,
+        "total_horizon_gain": total_horizon_gain,
+        "buffer": buffer,
+        "buffer_rule": buffer_rule,
+        "rate": rate,
+        "edge": {
+            "edge_id": "edge-idle-cash",
+            "type": "idle_cash",
+            "counterparty": "treasury",
+            "amount_at_stake": total_estimated_annual_gain,
+            "probability": probability,
+            "expected_value": probability * total_estimated_annual_gain,
+            "source_tx_ids": source_tx_ids,
+            "stats": {
+                "buffer": buffer, "buffer_rule": buffer_rule, "rate": rate,
+                "k": k, "mae_7d": mae_7d, "total_investable": total_investable,
+                "total_horizon_gain": total_horizon_gain, "horizons": horizons,
+                "folds_above_buffer": folds_above_buffer, "n_folds": n_folds,
+            },
+            "explanation_facts": [
+                f"The ladder leaves a buffer of £{buffer:,.2f} and identifies £{total_investable:,.2f} as investable.",
+                f"At an indicative {rate:.2%} rate, the annualized gain is £{total_estimated_annual_gain:,.2f}.",
+                evidence,
+            ],
+            "status": "open",
+        },
     }

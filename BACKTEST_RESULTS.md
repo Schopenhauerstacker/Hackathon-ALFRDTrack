@@ -98,12 +98,41 @@ outflow. A delay shifts scheduled future dates without changing their amounts.
 | Remove Stripe | −£13,728.99 | 2027-01-17 | 59 |
 | One-off £2,500.00 outflow on 2026-12-15 | −£3,758.07 | 2027-01-17 | 58 |
 
+## Idle cash optimization
+
+The recurring-only forecast supports **£0.00 investable** at an indicative
+**4.50% annual rate**. The `backtest_mae_7d` buffer is **£11,046.08** (2 × the
+development-fold mean 7-day MAE of £5,523.04, calculated before rounding).
+
+| Rung | Forecast minimum | First date at minimum | Additional investable | Gain over rung |
+| --- | ---: | --- | ---: | ---: |
+| 90 days | −£7,804.69 | 2027-02-17 | £0.00 | £0.00 |
+| 30 days only | £4,534.49 | 2026-12-17 | £0.00 | £0.00 |
+| 7 days only | £10,793.52 | 2026-12-06 | £0.00 | £0.00 |
+
+Total estimated gain over the rung terms is **£0.00**; the annualized
+equivalent is **£0.00**. The `idle_cash` Edge has £0.00 at stake and £0.00
+expected value. Its probability is the historical share of development folds
+whose forecast minima were strictly above the buffer (8 of 8). That is not a
+90-day confidence estimate: the backtest windows are 14 days, and the share
+does not measure whether actual cash stayed above the buffer. The Edge cites
+119 retained transaction IDs for recurring outflow patterns scheduled on or
+before the forecast low points.
+
+There is no verified opening balance in the supplied JSONL. If the historical
+opening balance were £10,000.00 instead of being reconstructed from £0.00,
+the same model would indicate £3,488.42 for 30 days and another £6,259.02 for
+7 days, with no 90-day rung. That is £9,747.44 investable, £18.30 estimated
+over the actual terms, or £438.63 annualized. This is a sensitivity example,
+not a recommendation; verify the opening balance before relying on the ladder.
+
 ## Reproduce
 
 ```sh
 python -m pytest -q
 python -c 'from pprint import pprint; from src.backtest import run_backtest; pprint(run_backtest())'
 python -c 'from pprint import pprint; from src.backtest import run_backtest_comparison; pprint(run_backtest_comparison())'
+python -c 'from pprint import pprint; from src.forecast import cash_optimization; pprint(cash_optimization())'
 python -c 'from src.plots import plot_backtest, plot_pattern; print(plot_backtest()); print(plot_pattern("stripe"))'
 ```
 

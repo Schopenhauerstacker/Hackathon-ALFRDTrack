@@ -264,6 +264,73 @@ def test_comparison_forecast_is_unchanged_when_unseen_holdout_flows_change(confi
     assert (holdout.balances["comparison"] - holdout.balances["balance"]).tolist() == list(range(10, 141, 10))
 
 
+@pytest.mark.parametrize(("balance", "investable"), [(10_000, 9_000), (990, 0)])
+def test_idle_cash_ladder_on_flat_balance(monkeypatch, config, balance, investable):
+    frame = transactions(("2026-01-01", balance, "initial deposit"))
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+    fold_minima = [1_001, 1_000, 1_200]
+    folds = [SimpleNamespace(balances=pd.DataFrame({"balance": [low, 1_500]})) for low in fold_minima]
+    monkeypatch.setattr(backtest, "_recurring_backtest", lambda *_: ({"mean": {"mae_7d": 500}}, folds))
+    config["forecast"]["buffer"] = 200
+    config["cash_optimization"].update(rate=0.05, k=2)
+
+    result = forecast.cash_optimization()
+
+    assert result["buffer"] == 1_000
+    assert result["buffer_rule"] == "backtest_mae_7d"
+    assert [rung["horizon_days"] for rung in result["ladder"]] == [90, 30, 7]
+    assert [rung["amount"] for rung in result["ladder"]] == [investable, 0, 0]
+    assert result["total_investable"] == investable
+    assert result["total_estimated_annual_gain"] == investable * 0.05
+    assert result["total_horizon_gain"] == pytest.approx(investable * 0.05 * 90 / 365)
+    edge = result["edge"]
+    assert set(edge) == {
+        "edge_id", "type", "counterparty", "amount_at_stake", "probability", "expected_value",
+        "source_tx_ids", "stats", "explanation_facts", "status",
+    }
+    assert edge["type"] == "idle_cash"
+    assert edge["amount_at_stake"] == result["total_estimated_annual_gain"]
+    assert edge["probability"] == pytest.approx(2 / 3)
+    assert edge["expected_value"] == pytest.approx(edge["probability"] * edge["amount_at_stake"])
+    assert edge["source_tx_ids"] == []
+
+
+def test_idle_cash_uses_fallback_buffer_and_ladders_different_amounts(monkeypatch, config):
+    frame = transactions(
+        ("2026-01-01", -100, "regular outflow"), ("2026-01-11", -100, "regular outflow"),
+        ("2026-01-21", -100, "regular outflow"), ("2026-01-21", -25, "one-off"),
+    )
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+    config["forecast"].update(start_balance=3_025, buffer=500)
+    config["cash_optimization"]["rate"] = 0.045
+
+    result = forecast.cash_optimization()
+
+    assert result["buffer_rule"] == "config_buffer"
+    assert result["buffer"] == 500
+    assert [rung["min_balance"] for rung in result["ladder"]] == [1_800, 2_400, 2_700]
+    assert [rung["amount"] for rung in result["ladder"]] == [1_300, 600, 300]
+    assert result["total_investable"] == 2_200
+    assert result["total_estimated_annual_gain"] == pytest.approx(99)
+    for rung in result["ladder"]:
+        assert rung["estimated_gain"] == pytest.approx(rung["amount"] * 0.045 * rung["horizon_days"] / 365)
+    assert result["edge"]["source_tx_ids"] == ["0", "1", "2"]
+    assert result["edge"]["probability"] == 0
+
+
+def test_idle_cash_uses_monthly_outflow_if_mae_is_not_finite(monkeypatch, config):
+    monkeypatch.setattr(forecast, "load_transactions", lambda: transactions(("2026-01-01", -40, "cost")))
+    monkeypatch.setattr(backtest, "_recurring_backtest", lambda *_: ({"mean": {"mae_7d": float("nan")}}, [object()]))
+    config["forecast"].update(start_balance=120, buffer=None)
+
+    result = forecast.cash_optimization()
+
+    assert result["buffer_rule"] == "half_avg_monthly_outflow"
+    assert result["buffer"] == 20
+    assert result["total_investable"] == 60
+    assert result["edge"]["stats"]["mae_7d"] is None
+
+
 def test_flow_hits_match_counterparty_and_sign_and_never_reuse_actual():
     flows = [(pd.Timestamp(date), party, amount) for date, party, amount in [
         ("2026-01-01", "payee", 1), ("2026-01-03", "payee", 1), ("2026-01-04", "other", 1),

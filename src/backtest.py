@@ -171,9 +171,16 @@ def _summarize(folds: list[dict], holdout: dict, metrics: tuple[str, ...]) -> di
     return {"folds": folds, "mean": mean, "std": std, "holdout": holdout}
 
 
+def _recurring_backtest(
+    transactions: pd.DataFrame, config: dict,
+) -> tuple[dict, list[_ScoredWindow]]:
+    folds, holdout = _evaluate(transactions, config)
+    return _summarize([fold.metrics for fold in folds], holdout.metrics, METRICS), folds
+
+
 def run_backtest() -> dict:
-    folds, holdout = _evaluate(_prepare(load_transactions()), _config())
-    return _summarize([fold.metrics for fold in folds], holdout.metrics, METRICS)
+    results, _ = _recurring_backtest(_prepare(load_transactions()), _config())
+    return results
 
 
 def run_backtest_comparison() -> dict:
