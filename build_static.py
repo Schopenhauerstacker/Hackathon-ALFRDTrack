@@ -71,6 +71,9 @@ def main() -> None:
             for f in srcp.iterdir():
                 if f.is_file():
                     shutil.copy(f, ASSETS / dst / f.name)
+    # real plots.py writes PNGs to outputs/ root
+    for f in (ROOT / "outputs").glob("*.png"):
+        shutil.copy(f, ASSETS / "charts" / f.name)
     pdf = ROOT / "outputs" / "report.pdf"
     if pdf.is_file():
         shutil.copy(pdf, ASSETS / "report.pdf")

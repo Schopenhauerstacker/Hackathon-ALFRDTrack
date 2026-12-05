@@ -391,16 +391,16 @@ class Navigator:
                     lambda n=name, s=cfg_section: self._model_detail(n, s))
 
         d = cfg["detectors"]
-        return self._menu("models", "Models & detectors", [
-            det("duplicate", d["duplicate"]),
-            det("price_increase", d["price_increase"]),
-            det("client_drift", d["client_drift"]),
-            det("pattern_break", cfg["pattern_monitor"]),
+        opts = [det(name, section) for name, section in d.items()
+                if isinstance(section, dict)]
+        opts.append(det("pattern_break", cfg["pattern_monitor"]))
+        opts += [
             ("tune a threshold — writes config.yaml, takes effect now",
              lambda: self._tune()),
             ("re-run detection — rebuild edge list",
              lambda: self._rerun()),
-        ])
+        ]
+        return self._menu("models", "Models & detectors", opts)
 
     def _model_detail(self, name: str, cfg_section: dict) -> str:
         edges = [e for e in tools.get_edges() if e["type"] == name]
@@ -456,7 +456,7 @@ class Navigator:
              lambda: self._do_forecast()),
             ("simulate  — scenario what-if",
              lambda: self._simulate_menu(self.agent.current["counterparty"]
-                 if self.agent.current else "Nunhead Steam")),
+                 if self.agent.current else "stripe")),
             ("backtest  — walk-forward skill numbers",
              lambda: self.agent.backtest()),
         ], header=hdr)
@@ -507,12 +507,13 @@ class Navigator:
 
     def _download_charts(self):
         edges = tools.get_edges()
-        _progress([
+        paths = _progress([
             (f"pattern — {e['counterparty'][:22]}",
              (lambda e: lambda: tools.plot_pattern(e["counterparty"]))(e))
             for e in edges
         ] + [("backtest.png", tools.plot_backtest)])
-        print(render.green(f"  downloaded → {os.path.abspath(export.CHARTS)}"))
+        dirs = {os.path.dirname(os.path.abspath(p)) for p in paths if p}
+        print(render.green(f"  downloaded → {' , '.join(sorted(dirs))}"))
         if _confirm("open folder?"):
             _open_file(os.path.abspath(export.CHARTS))
         return _POP

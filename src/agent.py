@@ -243,6 +243,14 @@ class Agent:
             return self.draft("email" if "email" in low else "whatsapp")
         if low == "client":
             return self.client_view()
+        if low.startswith("forecast"):
+            m = re.search(r"\d+", t)
+            days = int(m.group(0)) if m else 60
+            fc = tools.forecast_balance(days=days)
+            return (render.sparkline(list(fc["balance"]), f"{days}d balance £")
+                    + "\n" + render.dim(
+                        f"  ends at {render.money(float(fc['balance'].iloc[-1]))} "
+                        f"on {fc['date'].iloc[-1]}"))
         if low == "chart":
             if not self.current:
                 return "No edge selected — try `next`."
@@ -280,8 +288,8 @@ class Agent:
         if m:
             return self.simulate([{"one_off": {"date": m.group(1),
                                                "amount": float(m.group(2))}}])
-        return ("Try: `simulate delay Nunhead Steam 21`, "
-                "`simulate remove Halfmoon Coffee Bar`, "
+        return ("Try: `simulate delay stripe 21`, "
+                "`simulate remove pilgrim coffee house`, "
                 "`simulate one_off 2026-12-20 -8000`")
 
     def _act_on_intent(self, intent: dict, raw: str) -> str:
