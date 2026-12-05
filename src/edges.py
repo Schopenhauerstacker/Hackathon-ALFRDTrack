@@ -788,7 +788,7 @@ def apply_feedback(edge_id: str, feedback: dict) -> dict:
     stored = _load_feedback()
     ranked, insufficient = _edge_lists(transactions, stored)
     original = next((edge for edge in (*ranked, *insufficient)
-                     if edge["edge_id"] == edge_id and edge["status"] != "dismissed"), None)
+                     if edge["edge_id"] == edge_id), None)
     if original is None:
         raise KeyError(edge_id)
     if "interval_days" in feedback:

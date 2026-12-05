@@ -331,6 +331,17 @@ def test_feedback_exception_suppresses_future_matches_only(dataset):
     assert [edge["counterparty"] for edge in _of_type("pattern_break")] == ["supplier"]
 
 
+def test_feedback_accepts_invoice_dismissed_meridian_edge(monkeypatch, tmp_path):
+    feedback_path = tmp_path / "feedback.json"
+    monkeypatch.setattr(edges, "FEEDBACK_PATH", feedback_path)
+    edge, = [edge for edge in edges.get_edges() if edge["counterparty"] == "meridian green coffee"]
+    assert edge["status"] == "dismissed"
+
+    feedback = {"verdict": "dismissed", "reason": "Invoice shows no unit price increase"}
+    assert edges.apply_feedback(edge["edge_id"], feedback)["status"] == "dismissed"
+    assert json.loads(feedback_path.read_text())["verdicts"][edge["edge_id"]] == feedback
+
+
 def test_dismissing_invoice_price_alert_also_dismisses_merged_evidence(monkeypatch, tmp_path):
     monkeypatch.setattr(edges, "FEEDBACK_PATH", tmp_path / "feedback.json")
     supplier = "altiplano coffee traders"
