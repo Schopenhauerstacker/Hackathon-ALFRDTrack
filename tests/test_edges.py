@@ -176,6 +176,13 @@ def test_noise_screen_drops_drift_when_next_intervals_recover(dataset):
     assert not _of_type("client_drift")
 
 
+def test_pattern_follow_up_keeps_a_persistent_earlier_schedule(dataset):
+    dataset(("supplier", [(day, -100) for day in (0, 7, 14, 21, 25, 32, 39, 46)]))
+    edge, = _of_type("pattern_break")
+    assert edge["stats"]["driver"] == "timing"
+    assert edge["stats"]["follow_up_ids"] == ["tx6", "tx7"]
+
+
 def test_combined_drift_requires_several_subthreshold_signals(dataset):
     baseline = [(day, -100) for day in (0, 7, 14, 21)]
     dataset(("combined", baseline + [(30, -105)]),

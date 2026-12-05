@@ -225,7 +225,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
     interval = None
     catch_up = False
 
-    def observe(date, z, tx_ids, driver, previous):
+    def observe(date, z, tx_ids, driver, previous, expected):
         nonlocal state, cusum, contributing
         missing = driver == "missing"
         recent.append((float(z), missing, date))
@@ -263,6 +263,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
                                if absent or abs(value) > cusum_cfg["cusum_delta"]), date).date().isoformat(),
             observed_through=date.date().isoformat(), interval_override=interval,
             interval_anchor=previous.date().isoformat(), driver=driver, trigger_z=float(z),
+            expected_on=expected.isoformat(),
         )
 
     for i in range(1, len(daily) + 1):
@@ -292,7 +293,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
         while date > expected + grace and (terminal or date >= next_expected):
             if next_is_regular:
                 break
-            edge = observe(expected + grace, cfg["missing_payment_sigma"], [], "missing", previous)
+            edge = observe(expected + grace, cfg["missing_payment_sigma"], [], "missing", previous, expected)
             if edge:
                 return edge
             skipped = True
@@ -303,7 +304,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
             time_z = 0.0 if catch_up else (date - expected) / DAY / profile.sigma_interval
             amount_z = (row.amount - profile.median_amount) / profile.sigma_amount
             driver, z = ("timing", time_z) if abs(time_z) >= abs(amount_z) else ("amount", amount_z)
-            edge = observe(date, z, row.ids, driver, previous)
+            edge = observe(date, z, row.ids, driver, previous, expected)
             if edge:
                 return edge
             scheduled = profile.expected_date(date, interval) if skipped else next_expected
@@ -316,20 +317,32 @@ def _follow_up(edge, daily, limit, watch_z, drift_z, after=None):
     cutoff = pd.Timestamp(stats["observed_through"])
     if after is not None:
         cutoff = max(cutoff, after)
-    intervals = daily.index.to_series().diff() / DAY
     future = daily.loc[daily.index > cutoff].head(limit)
-    timing_z = (intervals.reindex(future.index) - (
-        stats.get("interval_override") or stats["median_interval"]
-    )) / stats["sigma_eff_days"]
+    if future.empty:
+        return [], future
     if edge["type"] == "client_drift":
-        confirmed = timing_z > drift_z
-    elif stats["driver"] == "missing":
-        confirmed = timing_z > watch_z
+        driver = "interval"
     else:
-        z = timing_z if stats["driver"] == "timing" else (
-            (future["amount"] - stats["median_amount"]) / stats["sigma_eff_amount"]
-        )
+        driver = stats["driver"]
+    if driver == "timing":
+        expected = pd.Timestamp(stats["expected_on"])
+        dates = daily.index[(daily.index > pd.Timestamp(stats["observed_through"])) &
+                            (daily.index <= future.index[-1])]
+        timing = {}
+        for date in dates:
+            expected = _expected_date(expected, stats["median_interval"], stats["usual_day_of_month"],
+                                      stats["monthly_schedule"], stats["interval_override"])
+            if date > cutoff:
+                timing[date] = (date - expected) / DAY / stats["sigma_eff_days"]
+        confirmed = pd.Series(timing).reindex(future.index) * np.sign(stats["trigger_z"]) > watch_z
+    elif driver == "amount":
+        z = (future["amount"] - stats["median_amount"]) / stats["sigma_eff_amount"]
         confirmed = z * np.sign(stats["trigger_z"]) > watch_z
+    else:
+        intervals = daily.index.to_series().diff() / DAY
+        baseline = stats.get("interval_override") or stats["median_interval"]
+        z = (intervals.reindex(future.index) - baseline) / stats["sigma_eff_days"]
+        confirmed = z > (drift_z if driver == "interval" else watch_z)
     return confirmed.tolist(), future
 
 
