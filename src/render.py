@@ -38,16 +38,16 @@ def _lerp3(t: float, stops: list[tuple]) -> tuple:
 
 
 def logo() -> str:
-    """MIDEX where M·I·D are the candle bodies — wicks run through the
-    word, top and bottom, in a sky→emerald→lime gradient. EX trails off
-    plain: the middle of the word is the chart."""
+    """MIDEX as a single readable word — a candle wick pierces the I,
+    the middle letter, and the M·I·D bodies carry the gradient while
+    EX trails off plain."""
     rows = [
-        "  │   │   │",
-        "  M   I   D   E X",
-        "  │   │   │",
+        "   │",
+        "  MIDEX",
+        "   │",
     ]
     stops = [(56, 189, 248), (52, 211, 153), (190, 242, 100)]
-    chart_end = 13                        # cols ≥ this are the plain "EX"
+    chart_end = 5                         # cols ≥ this are the plain "EX"
     w = chart_end
     out = []
     for row in rows:
@@ -59,7 +59,7 @@ def logo() -> str:
             if i >= chart_end:
                 line += dim(ch)
                 continue
-            c = _lerp3(min(1.0, i / w), stops)
+            c = _lerp3(min(1.0, max(0.0, (i - 2) / (chart_end - 3))), stops)
             if ch == "│":
                 c = tuple(round(v * 0.6) for v in c)
             else:
