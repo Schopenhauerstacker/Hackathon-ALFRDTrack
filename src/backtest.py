@@ -6,7 +6,8 @@ from statistics import fmean, pstdev
 import pandas as pd
 
 from .forecast import (
-    _config, _daily_balances, _fit_patterns, _prepare, _project, _scheduled_flows, load_transactions,
+    _config, _daily_balances, _fit_patterns, _prepare, _project, _rolling_outflow_buffer,
+    _scheduled_flows, load_transactions,
 )
 
 try:
@@ -196,4 +197,68 @@ def backtest_summary() -> dict:
         "mean_flow_hit_rate_2d": results["mean"]["flow_hit_rate_2d"],
         "n_folds": len(results["folds"]),
         "holdout_skill_7d": results["holdout"]["skill_7d"],
+    }
+
+
+def _idle_cash_decision(history: pd.DataFrame, as_of: pd.Timestamp, config: dict) -> dict:
+    days = 7
+    settings = config["cash_optimization"]
+    today = float(_daily_balances(history, config["forecast"]["start_balance"]).iloc[-1])
+    window_history = pd.concat([
+        history[["date", "amount"]], pd.DataFrame({"date": [as_of], "amount": [0.0]}),
+    ], ignore_index=True)
+    buffer, _, _ = _rolling_outflow_buffer(window_history, settings["buffer_window_days"])
+    end = as_of + days * DAY
+    dates = pd.date_range(as_of + DAY, end)
+    flows = _scheduled_flows(_fit_patterns(history, config), as_of, end)
+    forecast = _project(today, dates, flows)["balance"]
+    amount = max(0.0, round(min(today, float(forecast.min())) - buffer, 2))
+    return {
+        "date": as_of.date().isoformat(), "buffer": buffer, "balance_at_decision": today,
+        "forecast_balances": forecast.tolist(), "amount_invested": amount,
+        "interest": amount * float(settings["rate"]) * days / 365,
+    }
+
+
+def backtest_idle_cash(start_offset: int = 0) -> dict:
+    if not 0 <= start_offset < 7:
+        raise ValueError("Start offset must be between zero and six days")
+    history = _prepare(load_transactions())
+    config = _config()
+    actual = _daily_balances(history, config["forecast"]["start_balance"])
+    first = actual.index[0] + (config["cash_optimization"]["buffer_window_days"] - 1 + start_offset) * DAY
+    decisions = []
+    for as_of in pd.date_range(first, actual.index[-1] - 7 * DAY, freq=7 * DAY):
+        decision = _idle_cash_decision(history[history["date"] <= as_of], as_of, config)
+        lockup = actual.loc[as_of + DAY:as_of + 7 * DAY]
+        available = (lockup - decision["amount_invested"]).round(2)
+        low = available.idxmin()
+        zero_days = available.index[available < 0]
+        buffer_days = available.index[available < decision["buffer"]]
+        debits = history.loc[
+            (history["date"] > as_of) & (history["date"] <= low) & (history["amount"] < 0)
+        ]
+        decisions.append({
+            **decision,
+            "min_date": low.date().isoformat(), "min_actual_balance": float(lockup.at[low]),
+            "min_available_balance": float(available.at[low]),
+            "below_zero_dates": [day.date().isoformat() for day in zero_days],
+            "below_buffer_dates": [day.date().isoformat() for day in buffer_days],
+            "shortfall_debits": [
+                {"date": row.date.date().isoformat(), "counterparty": row.counterparty,
+                 "amount": float(row.amount), "tx_id": row.tx_id}
+                for row in debits.itertuples(index=False)
+            ] if len(zero_days) or len(buffer_days) else [],
+        })
+    invested = [d for d in decisions if d["amount_invested"] > 0]
+    return {
+        "first_decision_date": first.date().isoformat() if decisions else None,
+        "decisions": decisions,
+        "decision_count": len(decisions), "investment_count": len(invested),
+        "total_interest": sum(d["interest"] for d in decisions),
+        "average_amount_invested": fmean(d["amount_invested"] for d in invested) if invested else None,
+        "below_zero_count": sum(bool(d["below_zero_dates"]) for d in invested),
+        "below_buffer_count": sum(bool(d["below_buffer_dates"]) for d in invested),
+        "below_zero_without_investment": sum(bool(d["below_zero_dates"]) for d in decisions if not d["amount_invested"]),
+        "below_buffer_without_investment": sum(bool(d["below_buffer_dates"]) for d in decisions if not d["amount_invested"]),
     }

@@ -529,6 +529,28 @@ def test_supplier_payment_timing_prioritizes_references_and_skips_other_invoice_
     ]
 
 
+def test_idle_cash_backtest_decision_cannot_see_future_flows_or_balances(monkeypatch, config):
+    frame = transactions(
+        ("2026-01-01", -100, "rent"), ("2026-01-08", -100, "rent"),
+        ("2026-01-15", -100, "rent"), ("2026-01-30", 0, "marker"), ("2026-02-06", 0, "marker"),
+    ).assign(balance=float("nan"))
+    shock = transactions(("2026-01-31", -10_000, "rent")).assign(balance=-50_000)
+    config["forecast"]["start_balance"] = 1_000
+    monkeypatch.setattr(backtest, "load_transactions", lambda: frame)
+    before, = backtest.backtest_idle_cash()["decisions"]
+    monkeypatch.setattr(backtest, "load_transactions", lambda: pd.concat([shock, frame], ignore_index=True))
+    after, = backtest.backtest_idle_cash()["decisions"]
+
+    for key in ("date", "buffer", "balance_at_decision", "forecast_balances", "amount_invested", "interest"):
+        assert before[key] == after[key]
+    assert after["date"] == "2026-01-30"
+    assert after["buffer"] == 300
+    assert after["forecast_balances"] == [700, 700, 700, 700, 700, 600, 600]
+    assert after["amount_invested"] == 300
+    assert after["min_available_balance"] == -50_300
+    assert after["below_zero_dates"][0] == "2026-01-31"
+
+
 def test_flow_hits_match_counterparty_and_sign_and_never_reuse_actual():
     flows = [(pd.Timestamp(date), party, amount) for date, party, amount in [
         ("2026-01-01", "payee", 1), ("2026-01-03", "payee", 1), ("2026-01-04", "other", 1),

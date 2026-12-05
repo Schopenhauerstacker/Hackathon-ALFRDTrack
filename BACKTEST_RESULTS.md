@@ -383,6 +383,109 @@ and **16 unmatched invoices**.
 
 Run `python -c 'from pprint import pprint; from src.forecast import supplier_payment_timing; pprint(supplier_payment_timing())'` to regenerate the results.
 
+## Walk-forward idle cash backtest
+
+The first decision was at the **30 June 2026 close**, the 30th calendar day
+counting 1 June. Decisions recur every seven days. Each placement locks cash
+from the next day through the seventh day, inclusive. Only complete lockups
+within the bank export are scored. On the main schedule, the last decision
+was 17 November (lockup through 24 November); a 24 November decision would
+not mature until 1 December, beyond the observed data.
+
+At each decision the simulation uses only bank lines dated on or before that
+day. The buffer is the largest nonnegative net outflow from any complete
+30-day window observed so far, with no-transaction dates filled with zero.
+The unchanged recurring model is fitted to that history and projected for
+the next seven days. The placement is the lower of the decision-day close
+and forecast minimum, less the buffer and floored at zero. Actual available
+cash is the bank close minus the locked principal; interest is paid at
+maturity and not compounded into later decisions. Interest is gross at the
+4.50% placeholder rate (principal × 0.045 × 7 / 365), without fees or
+overdraft costs. Totals are rounded after summing unrounded term interest.
+
+**Main schedule (Tuesday): £275.43 gross interest, 21 decisions, 20 positive
+placements averaging £15,957.51.** Cash would have dipped below zero in
+**6 of 20** funded lockups and below the contemporaneous buffer in **11 of
+20**, including those six. No uninvested bank close was negative. On one
+funded lockup (10 November) the actual close would have breached the buffer
+even without a placement; the one non-placement (17 November) also
+experienced a buffer breach. Do not treat the gross interest as a realizable
+net gain or the rule as safe.
+
+### Main schedule: all decisions
+
+| Decision | Buffer | Invested | Interest | Min. actual close | Min. cash available | Low date |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-30 | £0.00 | £8,017.43 | £6.92 | £6,622.23 | −£1,395.20 | 2026-07-01 |
+| 2026-07-07 | £0.00 | £11,507.29 | £9.93 | £8,147.29 | −£3,360.00 | 2026-07-08 |
+| 2026-07-14 | £0.00 | £13,258.13 | £11.44 | £8,649.53 | −£4,608.60 | 2026-07-15 |
+| 2026-07-21 | £0.00 | £12,180.24 | £10.51 | £13,495.42 | £1,315.18 | 2026-07-22 |
+| 2026-07-28 | £0.00 | £18,227.14 | £15.73 | £21,400.05 | £3,172.91 | 2026-08-03 |
+| 2026-08-04 | £0.00 | £19,509.23 | £16.84 | £20,459.09 | £949.86 | 2026-08-09 |
+| 2026-08-11 | £0.00 | £19,798.98 | £17.09 | £20,082.23 | £283.25 | 2026-08-17 |
+| 2026-08-18 | £0.00 | £22,112.53 | £19.08 | £22,887.13 | £774.60 | 2026-08-19 |
+| 2026-08-25 | £0.00 | £29,797.86 | £25.72 | £30,078.71 | £280.85 | 2026-08-29 |
+| 2026-09-01 | £0.00 | £28,439.28 | £24.54 | £28,239.42 | −£199.86 | 2026-09-07 |
+| 2026-09-08 | £0.00 | £26,663.60 | £23.01 | £22,438.62 | −£4,224.98 | 2026-09-15 |
+| 2026-09-15 | £0.00 | £19,626.73 | £16.94 | £17,335.87 | −£2,290.86 | 2026-09-17 |
+| 2026-09-22 | £5,248.92 | £18,557.89 | £16.02 | £25,524.01 | £6,966.12 | 2026-09-23 |
+| 2026-09-29 | £5,248.92 | £22,144.31 | £19.11 | £23,693.29 | £1,548.98 | 2026-10-01 |
+| 2026-10-06 | £9,881.50 | £16,751.52 | £14.46 | £20,553.02 | £3,801.50 | 2026-10-07 |
+| 2026-10-13 | £9,881.50 | £7,970.28 | £6.88 | £14,156.13 | £6,185.85 | 2026-10-19 |
+| 2026-10-20 | £9,881.50 | £5,308.03 | £4.58 | £15,357.01 | £10,048.98 | 2026-10-22 |
+| 2026-10-27 | £13,046.27 | £1,979.29 | £1.71 | £24,010.61 | £22,031.32 | 2026-10-31 |
+| 2026-11-03 | £13,046.27 | £7,801.80 | £6.73 | £19,944.82 | £12,143.02 | 2026-11-05 |
+| 2026-11-10 | £13,046.27 | £9,498.69 | £8.20 | £11,606.17 | £2,107.48 | 2026-11-16 |
+| 2026-11-17 | £13,046.27 | £0.00 | £0.00 | £11,474.07 | £11,474.07 | 2026-11-18 |
+
+### Main schedule: every cash or buffer shortfall
+
+Debits shown are all bank withdrawals from the day after the decision
+through the first lowest close in the lockup. Credits are included in the
+minimum balances above but are not listed as drivers of the shortfall.
+Ranges include both endpoints. A zero breach is also a buffer breach;
+the non-placement breach is shown separately in the counts.
+
+<details>
+<summary>All 12 shortfall windows and driving bank lines</summary>
+
+| Decision | Below zero dates | Below buffer dates | Debits through first lowest close (date, counterparty, amount, bank line ID) |
+| --- | --- | --- | --- |
+| 2026-06-30 | 2026-07-01–2026-07-02 | 2026-07-01–2026-07-02 | 2026-07-01 Stockwell Arches Ltd −£2,200.00 `lar-bank-202607-0002`<br>2026-07-01 Volt & Co −£372.00 `lar-bank-202607-0004`<br>2026-07-01 Keane & Keith −£456.00 `lar-bank-202607-0005` |
+| 2026-07-07 | 2026-07-08–2026-07-12 | 2026-07-08–2026-07-12 | 2026-07-08 Bluebell Coffee Imports Ltd −£3,360.00 `lar-bank-202607-0020` |
+| 2026-07-14 | 2026-07-15–2026-07-21 | 2026-07-15–2026-07-21 | 2026-07-15 Meridian Green Coffee −£4,695.90 `lar-bank-202607-0035`<br>2026-07-15 Alderway Business Finance Ltd −£600.00 `lar-bank-202607-0036`<br>2026-07-15 Meridian Green Coffee −£9.50 `lar-bank-202607-0037` |
+| 2026-09-01 | 2026-09-07 | 2026-09-07 | 2026-09-02 Southbank Roaster Spar −£114.00 `lar-bank-202609-0011`<br>2026-09-04 Merton Hygiene Supplie −£78.00 `lar-bank-202609-0014`<br>2026-09-04 Supplies Online −£58.80 `lar-bank-202609-0015`<br>2026-09-05 Brixton Market Pitch −£45.00 `lar-bank-202609-0017`<br>2026-09-07 Bluebell Coffee Imports Ltd −£8,400.00 `lar-bank-202609-0020`<br>2026-09-07 Thameside Card Services −£1,488.00 `lar-bank-202609-0021` |
+| 2026-09-08 | 2026-09-14–2026-09-15 | 2026-09-14–2026-09-15 | 2026-09-09 Pressmark Packaging Ltd −£1,092.00 `lar-bank-202609-0025`<br>2026-09-09 Dashline Couriers −£264.00 `lar-bank-202609-0026`<br>2026-09-09 Dashline Couriers −£185.00 `lar-bank-202609-0027`<br>2026-09-11 Brixton Ice & Dairy −£44.00 `lar-bank-202609-0030`<br>2026-09-12 Brixton Market Pitch −£45.00 `lar-bank-202609-0032`<br>2026-09-14 Meridian Green Coffee −£7,340.27 `lar-bank-202609-0035`<br>2026-09-14 Meridian Green Coffee −£9.50 `lar-bank-202609-0037`<br>2026-09-15 Brewline Equipment Ltd −£4,800.00 `lar-bank-202609-0040`<br>2026-09-15 Alderway Business Finance Ltd −£600.00 `lar-bank-202609-0041` |
+| 2026-09-15 | 2026-09-17 | 2026-09-17 | 2026-09-17 Altiplano Coffee Traders −£5,093.25 `lar-bank-202609-0043`<br>2026-09-17 Altiplano Coffee Traders −£9.50 `lar-bank-202609-0044` |
+| 2026-09-29 | — | 2026-10-01–2026-10-06 | 2026-09-30 Keane & Keith −£456.00 `lar-bank-202609-0069`<br>2026-09-30 Joel Mensah Salary −£1,985.44 `lar-bank-202609-0070`<br>2026-09-30 Ana Sousa Salary −£1,841.44 `lar-bank-202609-0071`<br>2026-09-30 Thameside Bank −£8.50 `lar-bank-202609-0072`<br>2026-10-01 Volt & Co −£402.00 `lar-bank-202610-0002`<br>2026-10-01 Stockwell Arches Ltd −£2,200.00 `lar-bank-202610-0003`<br>2026-10-01 Harbourside Insurance −£1,800.00 `lar-bank-202610-0004` |
+| 2026-10-06 | — | 2026-10-07–2026-10-13 | 2026-10-07 Bluebell Coffee Imports Ltd −£6,080.00 `lar-bank-202610-0014` |
+| 2026-10-13 | — | 2026-10-15, 2026-10-19–2026-10-20 | 2026-10-15 Meridian Green Coffee −£4,889.09 `lar-bank-202610-0027`<br>2026-10-15 Meridian Green Coffee −£9.50 `lar-bank-202610-0028`<br>2026-10-15 Alderway Business Finance Ltd −£600.00 `lar-bank-202610-0029`<br>2026-10-17 Brixton Ice & Dairy −£39.00 `lar-bank-202610-0031`<br>2026-10-17 Brixton Market Pitch −£45.00 `lar-bank-202610-0032`<br>2026-10-19 Altiplano Coffee Traders −£6,337.71 `lar-bank-202610-0035`<br>2026-10-19 Altiplano Coffee Traders −£9.50 `lar-bank-202610-0036`<br>2026-10-19 Merton Hygiene Supplie −£112.80 `lar-bank-202610-0037`<br>2026-10-19 D Okonjo Ref Thanks −£400.00 `lar-bank-202610-0038` |
+| 2026-11-03 | — | 2026-11-05 | 2026-11-05 Bluebell Coffee Imports Ltd −£3,600.00 `lar-bank-202611-0011`<br>2026-11-05 Thameside Card Services −£3,185.19 `lar-bank-202611-0012` |
+| 2026-11-10 | — | 2026-11-13–2026-11-17 | 2026-11-12 Brixton Ice & Dairy −£52.00 `lar-bank-202611-0025`<br>2026-11-13 Meridian Green Coffee −£11,367.94 `lar-bank-202611-0027`<br>2026-11-13 Meridian Green Coffee −£9.50 `lar-bank-202611-0028`<br>2026-11-13 Pressmark Packaging Ltd −£1,284.00 `lar-bank-202611-0029`<br>2026-11-14 Cash Withdrawal −£300.00 `lar-bank-202611-0031`<br>2026-11-14 Brixton Market Pitch −£45.00 `lar-bank-202611-0032`<br>2026-11-16 Altiplano Coffee Traders −£7,775.67 `lar-bank-202611-0037`<br>2026-11-16 Altiplano Coffee Traders −£9.50 `lar-bank-202611-0038`<br>2026-11-16 Merton Hygiene Supplie −£105.60 `lar-bank-202611-0039`<br>2026-11-16 Alderway Business Finance Ltd −£600.00 `lar-bank-202611-0040` |
+| 2026-11-17 (no placement) | — | 2026-11-18–2026-11-19 | 2026-11-18 Pressmark Packaging Ltd −£849.60 `lar-bank-202611-0045` |
+
+</details>
+
+### Weekday sensitivity
+
+The same rules were rerun at offsets of zero through six days after
+30 June. Counts are lockups/decisions, not individual breach days. No
+zero-placement window fell below zero on any schedule. Monday had the
+fewest funded shortfalls in this sample but still produced three negative
+balances; the weekday comparison does not validate a safer policy.
+
+| Weekday | First decision | Decisions | Invested > £0 | Interest | Below zero while invested | Below buffer while invested | Below buffer with no investment |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Tuesday | 2026-06-30 | 21 | 20 | £275.43 | 6 | 11 | 1 |
+| Wednesday | 2026-07-01 | 21 | 20 | £270.59 | 5 | 10 | 1 |
+| Thursday | 2026-07-02 | 21 | 20 | £258.74 | 6 | 12 | 0 |
+| Friday | 2026-07-03 | 21 | 21 | £265.89 | 7 | 15 | 0 |
+| Saturday | 2026-07-04 | 21 | 21 | £264.42 | 6 | 13 | 0 |
+| Sunday | 2026-07-05 | 21 | 21 | £265.45 | 5 | 13 | 0 |
+| Monday | 2026-07-06 | 21 | 19 | £259.87 | 3 | 8 | 1 |
+
+Reproduce: `python -c 'from pprint import pprint; from src.backtest import backtest_idle_cash; [pprint(backtest_idle_cash(i)) for i in range(7)]'`.
+
 ## Reproduce
 
 ```sh
