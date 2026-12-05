@@ -16,13 +16,18 @@ detectors:
     min_median_interval_days: 20
   price_increase:
     min_increase_pct: 0.05
+    verified_invoice_probability: 0.9
+    billed_spend_notes:
+      lar-bank-202611-0063: "billed spend increase, invoices have no parcel counts, so price vs volume cannot be separated"
     verified_invoices:
       meridian green coffee:
         lar-bank-202610-0027: {reference: MGC-2026-0915, kg: 648, usd_per_kg: 10.00}
-        lar-bank-202611-0027: {reference: MGC-2026-1014, kg: 1500, usd_per_kg: 10.00}
+        lar-bank-202611-0027: {reference: MGC-2026-1014, kg: 1500, usd_per_kg: 10.00, quoted_kg: 785, quoted_usd: 7850}
       altiplano coffee traders:
-        lar-bank-202610-0035: {reference: ACT-2026-0918, kg: 960, usd_per_kg: 8.75}
-        lar-bank-202611-0037: {reference: ACT-2026-1016, kg: 1140, usd_per_kg: 9.00}
+        lar-bank-202610-0035: {reference: ACT-2026-0918, kg: 960, usd_per_kg: 8.75, quoted_kg: 520, quoted_usd: 4550}
+        lar-bank-202611-0037:
+          {reference: ACT-2026-1016, kg: 1140, usd_per_kg: 9.00, quoted_kg: 600, quoted_usd: 5400,
+           mix_note: "The October invoice included decaf, so part of the change may reflect product mix."}
   client_drift:
     cusum_delta: 0.5
     cusum_threshold: 4

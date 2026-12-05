@@ -215,6 +215,18 @@ def test_merge_preserves_different_signals_or_nonoverlapping_episodes(kind, driv
     assert edges._merge_pattern_breaks([pattern, primary]) == [pattern, primary]
 
 
+def test_merge_combines_overlapping_late_receipt_alerts_without_adding_stakes():
+    shared = {"direction": "inflow", "observed_through": "2026-09-18"}
+    pattern = {"counterparty": "payer", "type": "pattern_break", "source_tx_ids": ["late"],
+               "amount_at_stake": 120, "stats": {**shared, "driver": "timing", "trigger_z": 4}}
+    drift = {"counterparty": "payer", "type": "client_drift", "source_tx_ids": ["baseline", "late"],
+             "amount_at_stake": 100, "stats": shared.copy(), "explanation_facts": []}
+    merged, = edges._merge_pattern_breaks([pattern, drift])
+    assert merged["type"] == "client_drift" and merged["amount_at_stake"] == 100
+    assert merged["source_tx_ids"] == ["baseline", "late"]
+    assert merged["stats"]["merged_pattern_break"] == pattern["stats"]
+
+
 def test_noise_screen_drops_drift_when_next_intervals_recover(dataset):
     dataset(("client", [(day, 100) for day in (0, 7, 14, 21, 29, 37, 45, 52, 59)]))
     assert not _of_type("client_drift")
@@ -322,7 +334,7 @@ def test_feedback_exception_suppresses_future_matches_only(dataset):
 def test_dismissing_invoice_price_alert_also_dismisses_merged_evidence(monkeypatch, tmp_path):
     monkeypatch.setattr(edges, "FEEDBACK_PATH", tmp_path / "feedback.json")
     supplier = "altiplano coffee traders"
-    alert, = [edge for edge in edges.get_insufficient_data_edges() if edge["counterparty"] == supplier]
+    alert, = [edge for edge in edges.get_edges() if edge["counterparty"] == supplier]
     assert {"merged_combined_drift", "merged_pattern_break"} <= alert["stats"].keys()
 
     edges.apply_feedback(alert["edge_id"], {"verdict": "dismissed", "reason": "Reviewed supplier invoice"})
@@ -369,16 +381,38 @@ def test_larkhall_edges_trace_exact_source_rows_and_have_no_duplicates(monkeypat
             assert 0 <= edge["probability"] <= 1
         else:
             assert edge["calibration_status"] == "insufficient data"
-        assert 2 <= len(edge["explanation_facts"]) <= 4
+        if "unit_price_usd" not in edge["stats"]:
+            assert 2 <= len(edge["explanation_facts"]) <= 4
         assert edge["stats"]["source_rows"] == [
             {"tx_id": tx_id, **rows[tx_id]["source"]} for tx_id in edge["source_tx_ids"]
         ]
-    assert not any(edge["counterparty"] in {"meridian green coffee", "stripe"} for edge in result)
+    assert not any(edge["counterparty"] == "stripe" for edge in result)
     altiplano, = [edge for edge in result if edge["counterparty"] == "altiplano coffee traders"]
-    assert altiplano in insufficient and altiplano["type"] == "price_increase"
+    assert altiplano in ranked and altiplano["type"] == "price_increase"
+    assert altiplano["probability"] == 0.9 and altiplano["status"] == "open"
+    assert altiplano["expected_value"] == pytest.approx(2332.701)
     assert altiplano["amount_at_stake"] == pytest.approx(2591.89)
     assert altiplano["stats"]["merged_combined_drift"]["combined_score"] > 5
     assert "lar-bank-202608-0040" in altiplano["source_tx_ids"]
+    facts = " ".join(altiplano["explanation_facts"])
+    assert "$9.00/kg" in facts and "$8.75/kg" in facts and "decaf" in facts and "£2,591.89" in facts
+
+    meridian, = [edge for edge in edges.get_edges() if edge["counterparty"] == "meridian green coffee"]
+    assert meridian["type"] == "price_increase" and meridian["status"] == "dismissed"
+    assert meridian["amount_at_stake"] == meridian["probability"] == meridian["expected_value"] == 0
+    assert "648 to 1,500 kg at a constant $10.00/kg" in meridian["explanation_facts"][0]
+    for alert, reference, email_kg, pdf_kg, difference in [
+        (meridian, "MGC-2026-1014", "785", "1,500", "$7,150.00"),
+        (altiplano, "ACT-2026-0918", "520", "960", "$3,850.00"),
+        (altiplano, "ACT-2026-1016", "600", "1,140", "$4,860.00"),
+    ]:
+        fact, = [fact for fact in alert["explanation_facts"] if reference in fact and "quoted" in fact]
+        assert f"{email_kg} kg quoted, {pdf_kg} kg billed ({difference} more)" in fact
+        assert "quantity billed exceeds quantity quoted, check with supplier" in fact
+    dashline, = [edge for edge in ranked if edge["counterparty"] == "dashline couriers"]
+    assert dashline["type"] == "price_increase"
+    assert ("billed spend increase, invoices have no parcel counts, so price vs volume cannot be separated"
+            in dashline["explanation_facts"])
 
 
 def test_larkhall_keeps_distinct_pattern_breaks_and_late_receipt_drift():

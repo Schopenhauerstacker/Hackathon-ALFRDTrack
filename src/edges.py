@@ -135,10 +135,12 @@ def _price_increase(cp, date, latest, profile, cfg):
     if increase_pct <= cfg["min_increase_pct"]:
         return None
     stake = increase * 365 / profile.median_interval
+    notes = cfg.get("billed_spend_notes", {})
     return _edge(
         "price_increase", cp, stake, profile, latest.ids, [
             f"Outflow on {date.date()} was £{latest.amount:.2f}, versus a median of £{profile.median_amount:.2f}.",
             f"At the observed cadence, the {increase_pct:.1%} increase adds £{stake:.2f} annually.",
+            *(notes[tx_id] for tx_id in latest.ids if tx_id in notes),
         ], latest_amount=float(latest.amount), increase_pct=increase_pct,
         observed_through=date.date().isoformat(),
     )
@@ -148,23 +150,45 @@ def _matched_invoices(group, invoices):
     return [(row, invoices[row.tx_id]) for row in group.itertuples(index=False) if row.tx_id in invoices]
 
 
-def _verified_price(cp, profile, previous_match, latest_match):
+def _verified_price(cp, profile, previous_match, latest_match, cash_alert):
     previous, baseline = previous_match
     latest, current = latest_match
     delta = current["usd_per_kg"] - baseline["usd_per_kg"]
-    if delta <= 0:
+    rejected = delta <= 0
+    if rejected and cash_alert is None:
         return None
     fx = abs(latest.amount) / (current["kg"] * current["usd_per_kg"])
-    stake = delta * current["kg"] * fx * 12
-    return _edge(
-        "price_increase", cp, stake, profile, [previous.tx_id, latest.tx_id], [
+    stake = 0.0 if rejected else delta * current["kg"] * fx * 12
+    if rejected:
+        if delta == 0:
+            rate = f"at a constant ${current['usd_per_kg']:.2f}/kg"
+        else:
+            rate = f"as the unit rate fell from ${baseline['usd_per_kg']:.2f} to ${current['usd_per_kg']:.2f}/kg"
+        facts = [f"Rejected after invoice verification: volume changed from {baseline['kg']:,} to "
+                 f"{current['kg']:,} kg {rate}."]
+    else:
+        facts = [
             f"{current['reference']} bills ${current['usd_per_kg']:.2f}/kg versus "
             f"${baseline['usd_per_kg']:.2f}/kg on {baseline['reference']}.",
-            f"At {current['kg']:g} kg/month and £{fx:.6f}/USD, the unit-price change adds £{stake:.2f} annually.",
-        ], observed_through=latest.date.date().isoformat(), unit_price_baseline=baseline["usd_per_kg"],
+            f"Annualized unit-price stake: ${delta:.2f}/kg × {current['kg']:,} kg/month × "
+            f"£{fx:.6f}/USD × 12 = £{stake:,.2f}.",
+        ]
+        if "mix_note" in current:
+            facts.append(current["mix_note"])
+    for invoice in (baseline, current):
+        if invoice.get("quoted_kg", invoice["kg"]) < invoice["kg"]:
+            difference = invoice["kg"] * invoice["usd_per_kg"] - invoice["quoted_usd"]
+            facts.append(f"{invoice['reference']}: {invoice['quoted_kg']:,} kg quoted, {invoice['kg']:,} kg billed "
+                         f"(${difference:,.2f} more); quantity billed exceeds quantity quoted, check with supplier.")
+    edge = _edge(
+        "price_increase", cp, stake, profile, [previous.tx_id, latest.tx_id], facts,
+        observed_through=latest.date.date().isoformat(), unit_price_baseline=baseline["usd_per_kg"],
         unit_price_usd=current["usd_per_kg"], quantity_kg=current["kg"], settlement_gbp_per_usd=fx,
         invoice_references=[baseline["reference"], current["reference"]],
     )
+    if rejected:
+        edge["status"] = "dismissed"
+    return edge
 
 
 def _client_drift(cp, daily, profiles, cfg):
@@ -404,7 +428,8 @@ def _audit_follow_up(edge, daily, config):
 
 
 def _screen_edges(edges, daily, config):
-    return [edge for edge in edges if edge["amount_at_stake"] >= config["min_amount_at_stake"]
+    return [edge for edge in edges if (edge["status"] == "dismissed"
+            or edge["amount_at_stake"] >= config["min_amount_at_stake"])
             and (edge["type"] != "client_drift" or _audit_follow_up(edge, daily, config) is None)]
 
 
@@ -570,8 +595,8 @@ def _detect(frame, config, intervals):
             invoices = price_cfg.get("verified_invoices", {}).get(cp, {})
             matches = _matched_invoices(group, invoices) if invoices else []
             if profiles[date] is not None and len(matches) >= 2 and matches[-1][0].date == date:
-                verified_price = _verified_price(cp, profiles[date], *matches[-2:])
-                if (verified_price is None and price is not None and pattern is not None
+                verified_price = _verified_price(cp, profiles[date], *matches[-2:], price)
+                if (verified_price is not None and verified_price["status"] == "dismissed" and pattern is not None
                         and _same_change(pattern, price)):
                     pattern = None
                 price = verified_price
@@ -691,7 +716,7 @@ def _calibrate(frame, config):
     while cutoff < last_date:
         train = frame.loc[frame["date"].le(cutoff)]
         for edge in _detect(train, config, {}):
-            if edge["edge_id"] in seen:
+            if edge["status"] == "dismissed" or edge["edge_id"] in seen:
                 continue
             seen.add(edge["edge_id"])
             days = max(cfg["test_days"], edge["stats"]["median_interval"] *
@@ -727,7 +752,9 @@ def _edge_lists(frame, feedback):
     hidden_invoice_alerts = set()
     for edge in edges:
         verdict = feedback["verdicts"].get(edge["edge_id"], {}).get("verdict", "open")
-        if verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
+        if edge["status"] == "dismissed":
+            candidates.append(edge)
+        elif verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
             candidates.append({**edge, "status": verdict})
         elif _calibration_key(edge) == "verified_unit_price":
             hidden_invoice_alerts.add(edge["edge_id"])
@@ -738,21 +765,28 @@ def _edge_lists(frame, feedback):
             continue
         hits, total = calibration.get(_calibration_key(edge), (0, 0))
         edge["stats"]["calibration"] = {"confirmed": hits, "evaluated": total}
-        if total:
+        if _calibration_key(edge) == "verified_unit_price":
+            edge["stats"]["probability_source"] = "invoice evidence"
+            edge["probability"] = (0.0 if edge["status"] == "dismissed"
+                                   else config["detectors"]["price_increase"]["verified_invoice_probability"])
+        elif total:
             edge["probability"] = hits / total
+        if "probability" in edge:
             edge["expected_value"] = edge["probability"] * edge["amount_at_stake"]
             ranked.append(edge)
         else:
             edge["calibration_status"] = "insufficient data"
             insufficient.append(edge)
-    return sorted(ranked, key=lambda edge: (-edge["expected_value"], edge["edge_id"])), insufficient
+    return sorted(ranked, key=lambda edge: (edge["status"] == "dismissed",
+                                            -edge["expected_value"], edge["edge_id"])), insufficient
 
 
 def apply_feedback(edge_id: str, feedback: dict) -> dict:
     transactions = load_transactions()
     stored = _load_feedback()
     ranked, insufficient = _edge_lists(transactions, stored)
-    original = next((edge for edge in (*ranked, *insufficient) if edge["edge_id"] == edge_id), None)
+    original = next((edge for edge in (*ranked, *insufficient)
+                     if edge["edge_id"] == edge_id and edge["status"] != "dismissed"), None)
     if original is None:
         raise KeyError(edge_id)
     if "interval_days" in feedback:
@@ -800,7 +834,9 @@ def main(argv=None):
         if frame.empty:
             parser.error(f"no bank lines for client {args.client!r}")
         ranked, insufficient = _edge_lists(frame, _empty_feedback())
-    for edge in ranked[:10]:
+    active = [edge for edge in ranked if edge["status"] != "dismissed"]
+    dismissed = [edge for edge in ranked if edge["status"] == "dismissed"]
+    for edge in active[:10]:
         print(f"{edge['type']} | {edge['counterparty']} | EV £{edge['expected_value']:,.2f}"
               f" | stake £{edge['amount_at_stake']:,.2f} | p={edge['probability']:.2f}")
         for fact in edge["explanation_facts"]:
@@ -810,6 +846,14 @@ def main(argv=None):
         print("\nUnranked: insufficient data")
         for edge in insufficient:
             print(f"{edge['type']} | {edge['counterparty']} | stake £{edge['amount_at_stake']:,.2f}")
+            for fact in edge["explanation_facts"]:
+                print(f"  {fact}")
+            print(f"  Source IDs: {', '.join(edge['source_tx_ids'])}")
+    if dismissed:
+        print("\nDismissed after invoice verification")
+        for edge in dismissed:
+            print(f"{edge['type']} | {edge['counterparty']} | stake £{edge['amount_at_stake']:,.2f}"
+                  f" | status={edge['status']}")
             for fact in edge["explanation_facts"]:
                 print(f"  {fact}")
             print(f"  Source IDs: {', '.join(edge['source_tx_ids'])}")
