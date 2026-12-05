@@ -16,7 +16,7 @@ nor daily averages are used in the contract forecast.
   debit. The balance before that debit was therefore £4,360.66, which is
   the configured `forecast.start_balance`. Reconciliation from that anchor
   matches all 389 running balances and the £20,779.62 close on 2026-11-30.
-  The checked-in chart and absolute-balance examples below are from the earlier
+  The checked-in chart and 60-day what-if examples are from the earlier
   zero-opening-balance run. The new anchor adds £4,360.66 to balance levels;
   it does not change forecast errors or skill against flat balance.
 - The existing config yields eight 56-day training / 14-day test folds stepped
@@ -110,23 +110,35 @@ outflow. A delay shifts scheduled future dates without changing their amounts.
 
 ## Idle cash optimization
 
-`cash_optimization.enabled` is **false** by default. In that mode the function
-does not load transactions or calculate a ladder or Edge.
+Idle cash is enabled in the demo because the bank export establishes the
+opening balance. The default `rolling_30d_max_outflow` buffer is
+**£13,046.27**, from **2026-09-26 through 2026-10-25**, inclusive. This was the
+largest net outflow among 154 complete 30-calendar-day windows: 58 bank lines
+in that window totalled £34,721.06 in debits and £21,674.79 in credits.
+If there is not enough history for a complete window, the existing buffer rule
+applies. The backtest-MAE buffer remains available as an opt-in rule.
 
-With the feature enabled, the rerun supports **£1,710.15 investable for 7
-days** at an indicative **4.50% annual rate**, with nothing for 30 or 90 days.
-The `backtest_mae_7d` buffer is **£9,083.37** (2 × the unrounded mean 7-day
-development MAE). Each rung also checks today's balance so cash expected to
-arrive later cannot fund a placement today.
+The five largest debits in the worst window were:
+
+| Date | Counterparty | Debit | Bank line ID |
+| --- | --- | ---: | --- |
+| 2026-10-19 | Altiplano Coffee Traders | £6,337.71 | `lar-bank-202610-0035` |
+| 2026-10-07 | Bluebell Coffee Imports Ltd | £6,080.00 | `lar-bank-202610-0014` |
+| 2026-10-15 | Meridian Green Coffee | £4,889.09 | `lar-bank-202610-0027` |
+| 2026-10-05 | Thameside Card Services | £2,718.19 | `lar-bank-202610-0010` |
+| 2026-10-01 | Stockwell Arches Ltd | £2,200.00 | `lar-bank-202610-0003` |
+
+Each rung also checks today's balance so cash expected to arrive later cannot
+fund a placement today. The indicative annual rate is **4.50%**.
 
 | Rung | Forecast minimum | First date at minimum | Additional investable | Gain over rung |
 | --- | ---: | --- | ---: | ---: |
-| 90 days | −£7,804.69 | 2027-02-17 | £0.00 | £0.00 |
-| 30 days only | £4,534.49 | 2026-12-17 | £0.00 | £0.00 |
-| 7 days only | £10,793.52 | 2026-12-06 | £1,710.15 | £1.48 |
+| 90 days | −£3,444.03 | 2027-02-17 | £0.00 | £0.00 |
+| 30 days only | £8,895.15 | 2026-12-17 | £0.00 | £0.00 |
+| 7 days only | £15,154.18 | 2026-12-06 | £2,107.91 | £1.82 |
 
-The estimated gain over the term is **£1.48**, or **£76.96** annualized.
-The `idle_cash` Edge shows £76.96 at stake and £67.34 expected value, with 119
+The estimated gain over the term is **£1.82**, or **£94.86** annualized.
+The `idle_cash` Edge shows £94.86 at stake and £83.00 expected value, with 119
 source transaction IDs. Its **87.5%** probability field is the share of
 development folds (7 of 8) whose **forecast** minima stayed above the buffer.
 That is neither a measure of actual cash levels nor evidence of 90-day safety.

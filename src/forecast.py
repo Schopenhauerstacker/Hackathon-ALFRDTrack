@@ -259,6 +259,21 @@ def _cash_backtest(transactions: pd.DataFrame, config: dict) -> tuple[float | No
     return mae_7d, [float(fold.balances["balance"].min()) for fold in folds]
 
 
+def _rolling_outflow_buffer(
+    transactions: pd.DataFrame, window_days: int,
+) -> tuple[float, str, str] | None:
+    if window_days < 1:
+        raise ValueError("Cash buffer window must be positive")
+    net = transactions.groupby("date")["amount"].sum()
+    dates = pd.date_range(net.index.min(), net.index.max())
+    if len(dates) < window_days:
+        return None
+    rolling_net = net.reindex(dates, fill_value=0).rolling(window_days).sum().round(2)
+    end = rolling_net.idxmin()
+    start = end - pd.Timedelta(days=window_days - 1)
+    return max(0.0, -float(rolling_net.at[end])), start.date().isoformat(), end.date().isoformat()
+
+
 def cash_optimization() -> dict:
     config = _config()
     settings = config["cash_optimization"]
@@ -281,10 +296,21 @@ def cash_optimization() -> dict:
     current_balance = float(_daily_balances(transactions, config["forecast"]["start_balance"]).iloc[-1])
     forecast, patterns, flows = _forecast_projection(transactions, config, current_balance, horizons[0], None)
     mae_7d, fold_minima = _cash_backtest(transactions, config)
-    if mae_7d is None:
-        buffer, buffer_rule = _existing_buffer(transactions, config)
+    buffer_rule = settings.get("buffer_rule", "rolling_30d_max_outflow")
+    buffer_window_start = buffer_window_end = None
+    if buffer_rule == "rolling_30d_max_outflow":
+        history_buffer = _rolling_outflow_buffer(transactions, settings["buffer_window_days"])
+        if history_buffer is None:
+            buffer, buffer_rule = _existing_buffer(transactions, config)
+        else:
+            buffer, buffer_window_start, buffer_window_end = history_buffer
+    elif buffer_rule == "backtest_mae_7d":
+        if mae_7d is None:
+            buffer, buffer_rule = _existing_buffer(transactions, config)
+        else:
+            buffer = k * mae_7d
     else:
-        buffer, buffer_rule = k * mae_7d, "backtest_mae_7d"
+        raise ValueError(f"Unknown cash buffer rule: {buffer_rule!r}")
 
     ladder = []
     low_dates = []
@@ -352,6 +378,7 @@ def cash_optimization() -> dict:
             "source_tx_ids": source_tx_ids,
             "stats": {
                 "buffer": buffer, "buffer_rule": buffer_rule, "rate": rate,
+                "buffer_window_start": buffer_window_start, "buffer_window_end": buffer_window_end,
                 "k": k, "mae_7d": mae_7d, "total_investable": total_investable,
                 "total_horizon_gain": total_horizon_gain, "horizons": horizons,
                 "folds_above_buffer": folds_above_buffer, "n_folds": n_folds,

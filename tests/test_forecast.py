@@ -304,11 +304,12 @@ def test_comparison_forecast_is_unchanged_when_unseen_holdout_flows_change(confi
     assert (holdout.balances["comparison"] - holdout.balances["balance"]).tolist() == list(range(10, 141, 10))
 
 
-def test_idle_cash_is_disabled_by_default(monkeypatch):
+def test_idle_cash_can_be_disabled(monkeypatch, config):
     def unexpected_load():
         pytest.fail("Disabled cash optimization should not load transactions")
 
     monkeypatch.setattr(forecast, "load_transactions", unexpected_load)
+    config["cash_optimization"]["enabled"] = False
     assert forecast.cash_optimization() == {
         "enabled": False, "ladder": [], "total_investable": 0.0,
         "total_estimated_annual_gain": 0.0, "total_horizon_gain": 0.0,
@@ -332,7 +333,7 @@ def test_idle_cash_ladder_on_flat_balance(monkeypatch, config, balance, investab
     monkeypatch.setattr(backtest, "_recurring_backtest", lambda *_: ({"mean": {"mae_7d": 500}}, folds))
     config["forecast"]["start_balance"] = None
     config["forecast"]["buffer"] = 200
-    config["cash_optimization"].update(rate=0.05, k=2)
+    config["cash_optimization"].update(rate=0.05, k=2, buffer_rule="backtest_mae_7d")
 
     result = forecast.cash_optimization()
 
@@ -388,6 +389,7 @@ def test_idle_cash_uses_fallback_buffer_and_ladders_different_amounts(monkeypatc
 
     assert result["buffer_rule"] == "config_buffer"
     assert result["buffer"] == 500
+    assert result["edge"]["stats"]["buffer_window_start"] is None
     assert [rung["min_balance"] for rung in result["ladder"]] == [1_800, 2_400, 2_700]
     assert [rung["amount"] for rung in result["ladder"]] == [1_300, 600, 300]
     assert result["total_investable"] == 2_200
@@ -420,6 +422,7 @@ def test_idle_cash_uses_monthly_outflow_if_mae_is_not_finite(monkeypatch, config
     monkeypatch.setattr(forecast, "load_transactions", lambda: transactions(("2026-01-01", -40, "cost")))
     monkeypatch.setattr(backtest, "_recurring_backtest", lambda *_: ({"mean": {"mae_7d": float("nan")}}, [object()]))
     config["forecast"].update(start_balance=120, buffer=None)
+    config["cash_optimization"]["buffer_rule"] = "backtest_mae_7d"
 
     result = forecast.cash_optimization()
 
@@ -427,6 +430,23 @@ def test_idle_cash_uses_monthly_outflow_if_mae_is_not_finite(monkeypatch, config
     assert result["buffer"] == 20
     assert result["total_investable"] == 60
     assert result["edge"]["stats"]["mae_7d"] is None
+
+
+def test_idle_cash_uses_worst_complete_30_day_net_outflow(monkeypatch, config):
+    frame = transactions(
+        ("2026-01-01", 800, "receipt"), ("2026-01-03", 200, "other receipt"),
+        ("2026-01-04", -700, "supplier"), ("2026-01-04", 50, "refund"),
+        ("2026-01-31", 100, "client"), ("2026-02-02", -800, "rent"),
+        ("2026-02-03", 200, "customer"), ("2026-02-05", 800, "late receipt"),
+    )
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+
+    result = forecast.cash_optimization()
+
+    assert result["buffer"] == 1_350.0
+    assert result["buffer_rule"] == "rolling_30d_max_outflow"
+    assert result["edge"]["stats"]["buffer_window_start"] == "2026-01-04"
+    assert result["edge"]["stats"]["buffer_window_end"] == "2026-02-02"
 
 
 def test_flow_hits_match_counterparty_and_sign_and_never_reuse_actual():

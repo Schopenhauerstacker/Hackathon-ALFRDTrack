@@ -38,7 +38,9 @@ forecast:
   horizon_days: 60
 
 cash_optimization:
-  enabled: false
+  enabled: true
+  buffer_rule: "rolling_30d_max_outflow"
+  buffer_window_days: 30
   rate: 0.045                  # indicative annualised yield
   k: 2.0                       # buffer multiplier on 7-day backtest MAE
   horizons: [7, 30, 90]
