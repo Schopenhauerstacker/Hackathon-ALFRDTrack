@@ -1,0 +1,9 @@
+tx_id,date,counterparty,amount,description
+lar-bank-202609-0002,2026-09-05,Pressmark Packaging,-1852.00,PRESSMARK PACKAGING PP-2281
+lar-bank-202610-0004,2026-10-06,Pressmark Packaging,-1863.00,PRESSMARK PACKAGING PP-2350
+lar-bank-202611-0006,2026-11-05,Pressmark Packaging,-2001.00,PRESSMARK PACKAGING PP-2419
+
+# facts
+November payment is 7.4% above the September baseline for the same basket.
+Agreed H2 price list on file shows no price change for items ordered.
+Increase exceeds the configured threshold of 5.0%.

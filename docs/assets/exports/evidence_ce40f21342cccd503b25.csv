@@ -1,0 +1,22 @@
+tx_id,date,counterparty,amount,description
+lar-bank-202606-0025,2026-06-18,altiplano coffee traders,-2727.69,ALTIPLANO COFFEE TRA ACT-2026-0518
+lar-bank-202606-0026,2026-06-18,altiplano coffee traders,-9.50,INTL PAY FEE ALTIPLANO COFFEE
+lar-bank-202607-0045,2026-07-20,altiplano coffee traders,-2802.39,ALTIPLANO COFFEE TRA ACT-2026-0618
+lar-bank-202607-0047,2026-07-20,altiplano coffee traders,-9.50,INTL PAY FEE ALTIPLANO COFFEE
+lar-bank-202608-0037,2026-08-17,altiplano coffee traders,-2886.22,ALTIPLANO COFFEE TRA ACT-2026-0718
+lar-bank-202608-0040,2026-08-17,altiplano coffee traders,-9.50,INTL PAY FEE ALTIPLANO COFFEE
+lar-bank-202609-0043,2026-09-17,altiplano coffee traders,-5093.25,ALTIPLANO COFFEE TRA ACT-2026-0818
+lar-bank-202609-0044,2026-09-17,altiplano coffee traders,-9.50,INTL PAY FEE ALTIPLANO COFFEE
+lar-bank-202610-0035,2026-10-19,altiplano coffee traders,-6337.71,ALTIPLANO COFFEE TRA ACT-2026-0918
+lar-bank-202610-0036,2026-10-19,altiplano coffee traders,-9.50,INTL PAY FEE ALTIPLANO COFFEE
+lar-bank-202611-0037,2026-11-16,altiplano coffee traders,-7775.67,ALTIPLANO COFFEE TRA ACT-2026-1016
+lar-bank-202611-0038,2026-11-16,altiplano coffee traders,-9.50,INTL PAY FEE ALTIPLANO COFFEE
+
+# facts
+ACT-2026-1016 bills $9.00/kg versus $8.75/kg on ACT-2026-0918.
+"Annualized unit-price stake: $0.25/kg × 1,140 kg/month × £0.757863/USD × 12 = £2,591.89."
+"The October invoice included decaf, so part of the change may reflect product mix."
+"ACT-2026-0918: 520 kg quoted, 960 kg billed ($3,850.00 more); quantity billed exceeds quantity quoted, check with supplier."
+"ACT-2026-1016: 600 kg quoted, 1,140 kg billed ($4,860.00 more); quantity billed exceeds quantity quoted, check with supplier."
+The recurring payment pattern also retired.
+"On 2026-11-16, the combined amount, delay and frequency score was 5.90."

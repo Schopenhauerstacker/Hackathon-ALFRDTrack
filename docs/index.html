@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDEX — treasury analyst</title>
+<style>
+  :root {
+    --bg: #fafaf9; --surface: #fff; --border: #e7e5e4;
+    --text: #1c1917; --muted: #78716c; --faint: #a8a29e;
+    --accent: #059669; --warn: #b45309; --bad: #b91c1c;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font: 14px/1.5 var(--sans); color: var(--text);
+    background: var(--bg); height: 100vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    height: 52px; flex: none; display: flex; align-items: center;
+    gap: 12px; padding: 0 20px; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand b { font-size: 15px; letter-spacing: .04em; }
+  .brand span { color: var(--muted); font-size: 12px; }
+  header .right { margin-left: auto; display: flex; align-items: center; gap: 14px;
+                  color: var(--muted); font-size: 12px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+         display: inline-block; margin-right: 5px; vertical-align: 1px; }
+  .snap {
+    font-size: 11px; color: var(--warn); border: 1px solid var(--warn);
+    border-radius: 999px; padding: 2px 10px; letter-spacing: .04em;
+  }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 310px; min-height: 0; }
+  .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .stream { flex: 1; overflow-y: auto; min-height: 0; padding: 28px 32px 8px;
+            display: flex; flex-direction: column; gap: 16px; }
+  .msg { max-width: 720px; }
+  .msg.agent {
+    align-self: flex-start; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px;
+  }
+  .msg.user {
+    align-self: flex-end; background: #f0efed; border-radius: 10px;
+    padding: 8px 14px; color: var(--text); max-width: 480px;
+  }
+  .msg pre {
+    font: 13.5px/1.65 var(--mono); white-space: pre-wrap;
+    word-break: break-word; color: var(--text); overflow-x: auto;
+  }
+  .msg .meta { font-size: 11px; color: var(--faint); margin-bottom: 6px;
+               letter-spacing: .05em; text-transform: uppercase; }
+  .attach { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .attach a, .attach img {
+    border: 1px solid var(--border); border-radius: 8px; display: block;
+  }
+  .attach img { max-height: 300px; max-width: 460px; }
+  .attach a {
+    padding: 6px 12px; font-size: 12.5px; color: var(--accent);
+    text-decoration: none; background: var(--surface);
+  }
+  .attach a:hover { border-color: var(--accent); }
+  .composer { flex: none; padding: 12px 28px 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+  .chip {
+    font: 12px var(--sans); color: var(--muted); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 4px 12px; cursor: pointer;
+  }
+  .chip:hover { color: var(--text); border-color: #c9c6c2; }
+  .inputrow { display: flex; gap: 10px; }
+  input[type=text] {
+    flex: 1; font: 13.5px var(--sans); padding: 10px 14px;
+    border: 1px solid var(--border); border-radius: 9px; outline: none;
+    background: var(--surface); color: var(--faint);
+  }
+  aside {
+    border-left: 1px solid var(--border); background: var(--surface);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  aside h2 {
+    font-size: 11px; font-weight: 600; letter-spacing: .08em;
+    color: var(--faint); padding: 16px 18px 8px; text-transform: uppercase;
+  }
+  .queue { overflow-y: auto; flex: 1; padding: 0 10px 10px; }
+  .edge {
+    width: 100%; text-align: left; background: none; border: 1px solid transparent;
+    border-radius: 8px; padding: 8px 10px; cursor: pointer;
+    font-family: var(--sans); display: block; margin-bottom: 2px;
+  }
+  .edge:hover { background: var(--bg); border-color: var(--border); }
+  .edge .top { display: flex; justify-content: space-between; gap: 8px;
+               font-size: 13.5px; }
+  .edge .cp { font-weight: 600; white-space: nowrap; overflow: hidden;
+              text-overflow: ellipsis; }
+  .edge .ev { font-family: var(--mono); font-size: 12.5px; font-weight: 600;
+              flex: none; color: var(--accent); }
+  .edge .sub { display: flex; gap: 7px; align-items: center; margin-top: 4px;
+               font-size: 12px; color: var(--muted); }
+  .edge .id { font-family: var(--mono); font-size: 11px; color: var(--faint);
+              margin-left: auto; }
+  .st { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .st.open { background: var(--warn); }
+  .st.confirmed { background: var(--accent); }
+  .st.dismissed { background: var(--faint); }
+  .stxt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .stxt.open { color: var(--warn); }
+  .stxt.confirmed { color: var(--accent); }
+  .stxt.dismissed { color: var(--faint); }
+  .edge.dismissed { opacity: .45; }
+  .files { border-top: 1px solid var(--border); padding: 10px 18px 14px;
+           max-height: 34%; overflow-y: auto; }
+  .files h2 { padding: 6px 0 8px; }
+  .files a {
+    display: block; font: 12px var(--mono); color: var(--accent);
+    text-decoration: none; padding: 3px 0; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .files a:hover { text-decoration: underline; }
+  @media (max-width: 920px) { main { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true">
+      <line x1="6" y1="2" x2="6" y2="18" stroke="#38bdf8" stroke-width="1.2"/>
+      <rect x="3" y="6" width="6" height="8" rx="1" fill="#38bdf8"/>
+      <line x1="17" y1="3" x2="17" y2="19" stroke="#34d399" stroke-width="1.2"/>
+      <rect x="14" y="5" width="6" height="9" rx="1" fill="#34d399"/>
+      <line x1="28" y1="1" x2="28" y2="16" stroke="#a3e635" stroke-width="1.2"/>
+      <rect x="25" y="4" width="6" height="8" rx="1" fill="#a3e635"/>
+    </svg>
+    <div><b>MIDEX</b> <span>treasury analyst</span></div>
+  </div>
+  <div class="right">
+    <span class="snap">static snapshot — run <code>midex web</code> for the live agent</span>
+    <span id="stat"></span>
+    <span>Larkhall Coffee Roasters · Keane &amp; Keith</span>
+  </div>
+</header>
+
+<main>
+  <div class="chat">
+    <div class="stream" id="stream"></div>
+    <div class="composer">
+      <div class="chips" id="chips"></div>
+      <div class="inputrow">
+        <input type="text" disabled
+               placeholder="Static snapshot — clone the repo and run `midex web` to talk to the agent">
+      </div>
+    </div>
+  </div>
+  <aside>
+    <h2>Review queue</h2>
+    <div class="queue" id="queue"></div>
+    <div class="files">
+      <h2>Artifacts</h2>
+      <div id="files"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const DATA = {"queue": [{"id": "ce40f21342cccd503b25", "short": "ce40f213", "type": "price_increase", "counterparty": "altiplano coffee traders", "ev": 2332.701, "status": "confirmed"}, {"id": "0366711b85edc244d3fd", "short": "0366711b", "type": "client_drift", "counterparty": "pilgrim coffee house", "ev": 1222.0124999999998, "status": "open"}, {"id": "99dbdeafd6f819801f63", "short": "99dbdeaf", "type": "price_increase", "counterparty": "dashline couriers", "ev": 1022.0, "status": "open"}, {"id": "d76830c91fdf059c7ffd", "short": "d76830c9", "type": "client_drift", "counterparty": "tulse hill roost", "ev": 734.7375000000001, "status": "open"}, {"id": "37d4c5cb5dca2380ace2", "short": "37d4c5cb", "type": "client_drift", "counterparty": "little fern", "ev": 688.3499999999999, "status": "open"}, {"id": "1f3c1686bd3359c50e07", "short": "1f3c1686", "type": "pattern_break", "counterparty": "pilgrim coffee house", "ev": 590.0, "status": "open"}, {"id": "2b5a2789a5bf5f5214fe", "short": "2b5a2789", "type": "pattern_break", "counterparty": "tulse hill roost", "ev": 474.2, "status": "open"}, {"id": "f0312786e22aa12152e4", "short": "f0312786", "type": "pattern_break", "counterparty": "little fern", "ev": 440.0, "status": "open"}, {"id": "99ec54aa5789c2411f84", "short": "99ec54aa", "type": "pattern_break", "counterparty": "camberwell corner cafe", "ev": 425.0, "status": "open"}, {"id": "21033c771f57de96718e", "short": "21033c77", "type": "price_increase", "counterparty": "meridian green coffee", "ev": 0.0, "status": "dismissed"}], "cards": {"ce40f21342cccd503b25": "────────────────────────────────────────────────────────────────\n  ce40f213 · price increase · altiplano coffee traders\n  at stake £2,591.89  ×  90%  =  EV £2,332.70   [confidence 90% — will assert]\n  ▆█▅█▅█▃█▂█▁█  payments £\n    • ACT-2026-1016 bills $9.00/kg versus $8.75/kg on ACT-2026-0918.\n    • Annualized unit-price stake: $0.25/kg × 1,140 kg/month × £0.757863/USD × 12 = £2,591.89.\n    • The October invoice included decaf, so part of the change may reflect product mix.\n    • ACT-2026-0918: 520 kg quoted, 960 kg billed ($3,850.00 more); quantity billed exceeds quantity quoted, check with supplier.\n    • ACT-2026-1016: 600 kg quoted, 1,140 kg billed ($4,860.00 more); quantity billed exceeds quantity quoted, check with supplier.\n    • The recurring payment pattern also retired.\n    • On 2026-11-16, the combined amount, delay and frequency score was 5.90.\n────────────────────────────────────────────────────────────────", "0366711b85edc244d3fd": "────────────────────────────────────────────────────────────────\n  0366711b · client drift · pilgrim coffee house\n  at stake £1,629.35  ×  75%  =  EV £1,222.01   [confidence 75% — will ask]\n  ▁▁▄▄▅▅▆▄▄▄█▄  payments £\n    • The receipt on 2026-09-18 arrived 24 days after the baseline schedule.\n    • The late-payment CUSUM reached 7.10; the typical receipt is £1629.35.\n────────────────────────────────────────────────────────────────", "99dbdeafd6f819801f63": "────────────────────────────────────────────────────────────────\n  99dbdeaf · price increase · dashline couriers\n  at stake £1,277.50  ×  80%  =  EV £1,022.00   [confidence 80% — will ask]\n  ▆█▆█▆█▅█▃█▁▇  payments £\n    • Outflow on 2026-11-27 was £613.00, versus a median of £504.50.\n    • At the observed cadence, the 21.5% increase adds £1277.50 annually.\n    • billed spend increase, invoices have no parcel counts, so price vs volume cannot be separated\n    • The recurring payment pattern also retired.\n────────────────────────────────────────────────────────────────", "d76830c91fdf059c7ffd": "────────────────────────────────────────────────────────────────\n  d76830c9 · client drift · tulse hill roost\n  at stake £979.65  ×  75%  =  EV £734.74   [confidence 75% — will ask]\n  ▆▄▅▅▆█▂▁▄▂  payments £\n    • The receipt on 2026-10-12 arrived 19 days after the baseline schedule.\n    • The late-payment CUSUM reached 5.52; the typical receipt is £979.65.\n────────────────────────────────────────────────────────────────", "37d4c5cb5dca2380ace2": "────────────────────────────────────────────────────────────────\n  37d4c5cb · client drift · little fern\n  at stake £917.80  ×  75%  =  EV £688.35   [confidence 75% — will ask]\n  ▄▆▁█▂▅▅▅▂▁  payments £\n    • The receipt on 2026-10-09 arrived 7 days after the baseline schedule.\n    • The late-payment CUSUM reached 4.40; the typical receipt is £917.80.\n────────────────────────────────────────────────────────────────", "1f3c1686bd3359c50e07": "────────────────────────────────────────────────────────────────\n  1f3c1686 · pattern break · pilgrim coffee house\n  at stake £1,180.00  ×  50%  =  EV £590.00   [confidence 50% — will ask]\n  ▁▁▄▄▅▅▆▄▄▄█▄  payments £\n    • The payment on 2026-07-29 deviated by 6.39 effective standard deviations.\n    • The pattern retired after 2 recent watch deviations with CUSUM 10.40.\n    • The baseline was £1180.00 every 14 days.\n────────────────────────────────────────────────────────────────", "2b5a2789a5bf5f5214fe": "────────────────────────────────────────────────────────────────\n  2b5a2789 · pattern break · tulse hill roost\n  at stake £948.40  ×  50%  =  EV £474.20   [confidence 50% — will ask]\n  ▆▄▅▅▆█▂▁▄▂  payments £\n    • The payment on 2026-08-24 deviated by 14.00 effective standard deviations.\n    • The pattern retired after 2 recent watch deviations with CUSUM 27.00.\n    • The baseline was £948.40 every 21 days.\n────────────────────────────────────────────────────────────────", "f0312786e22aa12152e4": "────────────────────────────────────────────────────────────────\n  f0312786 · pattern break · little fern\n  at stake £880.00  ×  50%  =  EV £440.00   [confidence 50% — will ask]\n  ▄▆▁█▂▅▅▅▂▁  payments £\n    • The payment on 2026-08-19 deviated by 5.40 effective standard deviations.\n    • The pattern retired after 2 recent watch deviations with CUSUM 7.77.\n    • The baseline was £880.00 every 19 days.\n────────────────────────────────────────────────────────────────", "99ec54aa5789c2411f84": "────────────────────────────────────────────────────────────────\n  99ec54aa · pattern break · camberwell corner cafe\n  at stake £850.00  ×  50%  =  EV £425.00   [confidence 50% — will ask]\n  ▅▄▅▇▃█▄▄▁▄  payments £\n    • The payment on 2026-08-26 deviated by 6.74 effective standard deviations.\n    • The pattern retired after 2 recent watch deviations with CUSUM 13.16.\n    • The baseline was £850.00 every 20 days.\n────────────────────────────────────────────────────────────────", "21033c771f57de96718e": "────────────────────────────────────────────────────────────────\n  21033c77 · price increase · meridian green coffee\n  at stake £0.00  ×  0%  =  EV £0.00   [confidence 0% — low, ask required]\n  ▅█▅█▅█▃█▅█▁█  payments £\n    • Rejected after invoice verification: volume changed from 648 to 1,500 kg at a constant $10.00/kg.\n    • MGC-2026-1014: 785 kg quoted, 1,500 kg billed ($7,150.00 more); quantity billed exceeds quantity quoted, check with supplier.\n────────────────────────────────────────────────────────────────"}, "demo": [{"who": "agent", "text": "────────────────────────────────────────────────────────────────\n  TREASURY BRIEFING — Larkhall Coffee Roasters\n────────────────────────────────────────────────────────────────\n  Expected value at stake : £5,596.30\n  Open edges              : 8\n  Backtest skill (7d)     : 0.71\n  Flows within 2 days     : 83%\n  Patterns / retired      : 14 / 2\n────────────────────────────────────────────────────────────────\n  (mock: forecast, backtest, plots — Task B pending)"}, {"who": "user", "text": "next"}, {"who": "agent", "text": "────────────────────────────────────────────────────────────────\n  ce40f213 · price increase · altiplano coffee traders\n  at stake £2,591.89  ×  90%  =  EV £2,332.70   [confidence 90% — will assert]\n  ▆█▅█▅█▃█▂█▁█  payments £\n    • ACT-2026-1016 bills $9.00/kg versus $8.75/kg on ACT-2026-0918.\n    • Annualized unit-price stake: $0.25/kg × 1,140 kg/month × £0.757863/USD × 12 = £2,591.89.\n    • The October invoice included decaf, so part of the change may reflect product mix.\n    • ACT-2026-0918: 520 kg quoted, 960 kg billed ($3,850.00 more); quantity billed exceeds quantity quoted, check with supplier.\n    • ACT-2026-1016: 600 kg quoted, 1,140 kg billed ($4,860.00 more); quantity billed exceeds quantity quoted, check with supplier.\n    • The recurring payment pattern also retired.\n    • On 2026-11-16, the combined amount, delay and frequency score was 5.90.\n────────────────────────────────────────────────────────────────"}, {"who": "user", "text": "explain"}, {"who": "agent", "text": "Evidence — every line traceable:\n  tx_id                   date              amount  description  source\n  -------------------------------------------------------------------------------------------\n  lar-bank-202606-0025    2026-06-18    -£2,727.69  ALTIPLANO COFFEE TRA ACT-2026-0518  worked-examples/larkhall/bank/2026-06.csv:25\n  lar-bank-202606-0026    2026-06-18        -£9.50  INTL PAY FEE ALTIPLANO COFFEE  worked-examples/larkhall/bank/2026-06.csv:26\n  lar-bank-202607-0045    2026-07-20    -£2,802.39  ALTIPLANO COFFEE TRA ACT-2026-0618  worked-examples/larkhall/bank/2026-07.csv:45\n  lar-bank-202607-0047    2026-07-20        -£9.50  INTL PAY FEE ALTIPLANO COFFEE  worked-examples/larkhall/bank/2026-07.csv:47\n  lar-bank-202608-0037    2026-08-17    -£2,886.22  ALTIPLANO COFFEE TRA ACT-2026-0718  worked-examples/larkhall/bank/2026-08.csv:37\n  lar-bank-202608-0040    2026-08-17        -£9.50  INTL PAY FEE ALTIPLANO COFFEE  worked-examples/larkhall/bank/2026-08.csv:40\n  lar-bank-202609-0043    2026-09-17    -£5,093.25  ALTIPLANO COFFEE TRA ACT-2026-0818  clients/larkhall/bank/2026-09.csv:43\n  lar-bank-202609-0044    2026-09-17        -£9.50  INTL PAY FEE ALTIPLANO COFFEE  clients/larkhall/bank/2026-09.csv:44\n  lar-bank-202610-0035    2026-10-19    -£6,337.71  ALTIPLANO COFFEE TRA ACT-2026-0918  clients/larkhall/bank/2026-10.csv:35\n  lar-bank-202610-0036    2026-10-19        -£9.50  INTL PAY FEE ALTIPLANO COFFEE  clients/larkhall/bank/2026-10.csv:36\n  lar-bank-202611-0037    2026-11-16    -£7,775.67  ALTIPLANO COFFEE TRA ACT-2026-1016  clients/larkhall/bank/2026-11.csv:37\n  lar-bank-202611-0038    2026-11-16        -£9.50  INTL PAY FEE ALTIPLANO COFFEE  clients/larkhall/bank/2026-11.csv:38\nstats: {'median_amount': 5724.98, 'mad_amount': 622.23, 'sigma_eff_amount': 922.518198, 'median_interval': 32.0, 'mad_interval': 0.0, 'sigma_eff_days': 1, 'usual_day_of_month': 18.0, 'monthly_schedule': True, 'baseline_transactions': 4, 'observed_through': '2026-11-16', 'unit_price_baseline': 8.75, 'unit_price_usd': 9.0, 'quantity_kg': 1140, 'settlement_gbp_per_usd': 0.7578625730994152, 'invoice_references': ['ACT-2026-0918', 'ACT-2026-1016'], 'direction': 'outflow', 'source_rows': [{'tx_id': 'lar-bank-202609-0043', 'file': 'clients/larkhall/bank/2026-09.csv', 'row': 43}, {'tx_id': 'lar-bank-202609-0044', 'file': 'clients/larkhall/bank/2026-09.csv', 'row': 44}, {'tx_id': 'lar-bank-202610-0035', 'file': 'clients/larkhall/bank/2026-10.csv', 'row': 35}, {'tx_id': 'lar-bank-202610-0036', 'file': 'clients/larkhall/bank/2026-10.csv', 'row': 36}, {'tx_id': 'lar-bank-202611-0037', 'file': 'clients/larkhall/bank/2026-11.csv', 'row': 37}, {'tx_id': 'lar-bank-202606-0025', 'file': 'worked-examples/larkhall/bank/2026-06.csv', 'row': 25}, {'tx_id': 'lar-bank-202606-0026', 'file': 'worked-examples/larkhall/bank/2026-06.csv', 'row': 26}, {'tx_id': 'lar-bank-202607-0045', 'file': 'worked-examples/larkhall/bank/2026-07.csv', 'row': 45}, {'tx_id': 'lar-bank-202607-0047', 'file': 'worked-examples/larkhall/bank/2026-07.csv', 'row': 47}, {'tx_id': 'lar-bank-202608-0037', 'file': 'worked-examples/larkhall/bank/2026-08.csv', 'row': 37}, {'tx_id': 'lar-bank-202608-0040', 'file': 'worked-examples/larkhall/bank/2026-08.csv', 'row': 40}, {'tx_id': 'lar-bank-202611-0038', 'file': 'clients/larkhall/bank/2026-11.csv', 'row': 38}], 'merged_pattern_break': {'median_amount': 2774.54, 'mad_amount': 37.34999999999991, 'sigma_eff_amount': 55.4908, 'median_interval': 32.0, 'mad_interval': 0.0, 'sigma_eff_days': 1, 'usual_day_of_month': 19.0, 'monthly_schedule': True, 'baseline_transactions': 4, 'pattern_state': 'retired', 'z_history': [2.1837854202858824, 41.95668471169996], 'cusum': 43.140470131985836, 'missing_payments': 0, 'signal_start': '2026-08-17', 'observed_through': '2026-09-17', 'interval_override': None, 'interval_anchor': '2026-08-17', 'driver': 'amount', 'trigger_z': 41.95668471169996, 'expected_on': '2026-09-19T00:00:00', 'follow_up_ids': ['lar-bank-202610-0035', 'lar-bank-202610-0036', 'lar-bank-202611-0037', 'lar-bank-202611-0038'], 'follow_up_through': '2026-11-16', 'direction': 'outflow', 'source_rows': [{'tx_id': 'lar-bank-202606-0025', 'file': 'worked-examples/larkhall/bank/2026-06.csv', 'row': 25}, {'tx_id': 'lar-bank-202606-0026', 'file': 'worked-examples/larkhall/bank/2026-06.csv', 'row': 26}, {'tx_id': 'lar-bank-202607-0045', 'file': 'worked-examples/larkhall/bank/2026-07.csv', 'row': 45}, {'tx_id': 'lar-bank-202607-0047', 'file': 'worked-examples/larkhall/bank/2026-07.csv', 'row': 47}, {'tx_id': 'lar-bank-202608-0037', 'file': 'worked-examples/larkhall/bank/2026-08.csv', 'row': 37}, {'tx_id': 'lar-bank-202608-0040', 'file': 'worked-examples/larkhall/bank/2026-08.csv', 'row': 40}, {'tx_id': 'lar-bank-202609-0043', 'file': 'clients/larkhall/bank/2026-09.csv', 'row': 43}, {'tx_id': 'lar-bank-202609-0044', 'file': 'clients/larkhall/bank/2026-09.csv', 'row': 44}, {'tx_id': 'lar-bank-202610-0035', 'file': 'clients/larkhall/bank/2026-10.csv', 'row': 35}, {'tx_id': 'lar-bank-202610-0036', 'file': 'clients/larkhall/bank/2026-10.csv', 'row': 36}, {'tx_id': 'lar-bank-202611-0037', 'file': 'clients/larkhall/bank/2026-11.csv', 'row': 37}, {'tx_id': 'lar-bank-202611-0038', 'file': 'clients/larkhall/bank/2026-11.csv', 'row': 38}]}, 'merged_combined_drift': {'median_amount': 5724.98, 'mad_amount': 622.23, 'sigma_eff_amount': 922.518198, 'median_interval': 32.0, 'mad_interval': 0.0, 'sigma_eff_days': 1, 'usual_day_of_month': 18.0, 'monthly_schedule': True, 'baseline_transactions': 4, 'z_scores': {'amount': 2.2332242382496617, 'delay': -2.0, 'frequency': -1.6666666666666679}, 'combined_score': 5.8998909049163295, 'observed_through': '2026-11-16', 'direction': 'outflow', 'source_rows': [{'tx_id': 'lar-bank-202609-0043', 'file': 'clients/larkhall/bank/2026-09.csv', 'row': 43}, {'tx_id': 'lar-bank-202609-0044', 'file': 'clients/larkhall/bank/2026-09.csv', 'row': 44}, {'tx_id': 'lar-bank-202610-0035', 'file': 'clients/larkhall/bank/2026-10.csv', 'row': 35}, {'tx_id': 'lar-bank-202610-0036', 'file': 'clients/larkhall/bank/2026-10.csv', 'row': 36}, {'tx_id': 'lar-bank-202608-0037', 'file': 'worked-examples/larkhall/bank/2026-08.csv', 'row': 37}, {'tx_id': 'lar-bank-202608-0040', 'file': 'worked-examples/larkhall/bank/2026-08.csv', 'row': 40}, {'tx_id': 'lar-bank-202611-0037', 'file': 'clients/larkhall/bank/2026-11.csv', 'row': 37}, {'tx_id': 'lar-bank-202611-0038', 'file': 'clients/larkhall/bank/2026-11.csv', 'row': 38}]}, 'calibration': {'confirmed': 0, 'evaluated': 0}, 'probability_source': 'invoice evidence'}\n  exported → outputs\\exports\\evidence_ce40f21342cccd503b25.csv"}, {"who": "user", "text": "draft"}, {"who": "agent", "text": "  Maya's phone (preview — not sent)\n  ┌──────────────────────────────────────────────────┐\n  │  Hi Maya — quick check on altiplano coffee       │\n  │  traders: ACT-2026-1016 bills $9.00/kg vs        │\n  │  $8.75/kg on ACT-2026-0918. Did they flag a      │\n  │  price change, or should we query the invoice?   │\n  └──────────────────────────────────────────────────┘\n  AWAITING APPROVAL → outputs\\drafts\\whatsapp_ce40f21342cccd503b25_20261205_1324.md"}], "files": ["charts/backtest.png", "charts/pattern_altiplano_coffee_traders.png", "charts/pattern_brewline_equipment.png", "charts/pattern_halfmoon_coffee_bar.png", "charts/pattern_nunhead_steam.png", "charts/pattern_pilgrim_coffee_house.png", "charts/pattern_pressmark_packaging.png", "drafts/whatsapp_E-003_20261205_1158.md", "drafts/whatsapp_E-003_20261205_1159.md", "drafts/whatsapp_E-003_20261205_1203.md", "drafts/whatsapp_E-003_20261205_1206.md", "drafts/whatsapp_E-003_20261205_1214.md", "drafts/whatsapp_E-003_20261205_1215.md", "drafts/whatsapp_E-003_20261205_1221.md", "drafts/whatsapp_E-003_20261205_1227.md", "drafts/whatsapp_E-003_20261205_1228.md", "drafts/whatsapp_E-003_20261205_1242.md", "drafts/whatsapp_E-003_20261205_1256.md", "drafts/whatsapp_E-003_20261205_1259.md", "drafts/whatsapp_E-003_20261205_1300.md", "drafts/whatsapp_E-003_20261205_1304.md", "drafts/whatsapp_E-003_20261205_1305.md", "drafts/whatsapp_E-003_20261205_1320.md", "drafts/whatsapp_E-004_20261205_1158.md", "drafts/whatsapp_E-004_20261205_1159.md", "drafts/whatsapp_ce40f21342cccd503b25_20261205_1320.md", "drafts/whatsapp_ce40f21342cccd503b25_20261205_1324.md", "exports/approvals.csv", "exports/backtest_folds.csv", "exports/evidence_21033c771f57de96718e.csv", "exports/evidence_E-001.csv", "exports/evidence_E-002.csv", "exports/evidence_E-003.csv", "exports/evidence_E-004.csv", "exports/evidence_ce40f21342cccd503b25.csv", "exports/review_queue.csv", "report.pdf"]};
+const stream = document.getElementById('stream'),
+      chips  = document.getElementById('chips'),
+      queueEl = document.getElementById('queue');
+
+function esc(s) { const d = document.createElement('div');
+                  d.textContent = s; return d.innerHTML; }
+
+function addMsg(who, text, attachments) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + who;
+  if (who === 'agent')
+    div.innerHTML = '<div class="meta">midex</div><pre>' + esc(text) + '</pre>';
+  else
+    div.textContent = text;
+  if (attachments) {
+    const box = document.createElement('div');
+    box.className = 'attach';
+    for (const a of attachments) {
+      if (a.kind === 'image') {
+        const img = document.createElement('img');
+        img.src = a.url; img.alt = a.name; box.appendChild(img);
+      } else {
+        const link = document.createElement('a');
+        link.href = a.url; link.textContent = '↓ ' + a.name;
+        box.appendChild(link);
+      }
+    }
+    div.appendChild(box);
+  }
+  stream.appendChild(div);
+  stream.scrollTop = stream.scrollHeight;
+}
+
+/* ------------------------------------------------ demo conversation */
+let step = 0;
+for (const m of DATA.demo) addMsg(m.who, m.text);
+step = DATA.demo.length;
+
+const TOP = DATA.queue.find(e => e.status === 'open') || DATA.queue[0];
+const ACTIONS = [
+  ['next edge', () => addMsg('agent', DATA.cards[TOP.id])],
+  ['explain', () => addMsg('agent', DATA.demo[4].text)],
+  ['chart', () => addMsg('agent', 'chart → pattern PNG (real matplotlib output)',
+      DATA.files.filter(f => f.startsWith('charts/') && f.includes(
+        TOP.counterparty.split(' ')[0])).map(f => ({
+          name: f.split('/').pop(), url: 'assets/' + f, kind: 'image'})))],
+  ['draft', () => addMsg('agent', DATA.demo[5].text,
+      DATA.files.filter(f => f.startsWith('drafts/')).slice(0,1).map(f => ({
+          name: f.split('/').pop(), url: 'assets/' + f, kind: 'file'})))],
+  ['pdf pack', () => addMsg('agent',
+      'pack → outputs/report.pdf — cover, ranked queue, per-edge evidence, backtest.',
+      DATA.files.includes('report.pdf')
+        ? [{name: 'report.pdf', url: 'assets/report.pdf', kind: 'file'}] : [])],
+];
+for (const [label, fn] of ACTIONS) {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.textContent = label;
+  b.onclick = () => { addMsg('user', label); fn(); };
+  chips.appendChild(b);
+}
+
+/* ------------------------------------------------ queue rail */
+const open = DATA.queue.filter(e => e.status === 'open');
+document.getElementById('stat').textContent =
+  open.length + ' open · £' +
+  open.reduce((s,e)=>s+e.ev,0).toLocaleString('en-GB',{maximumFractionDigits:0})
+  + ' at stake';
+for (const e of DATA.queue) {
+  const b = document.createElement('button');
+  b.className = 'edge ' + e.status;
+  b.innerHTML =
+    '<div class="top"><span class="cp">' + esc(e.counterparty) +
+    '</span><span class="ev">£' + e.ev.toLocaleString('en-GB',
+      {minimumFractionDigits:2, maximumFractionDigits:2}) +
+    '</span></div><div class="sub"><span class="st ' + e.status +
+    '"></span><span class="stxt ' + e.status + '">' + e.status +
+    '</span><span>' + esc(e.type.replaceAll('_',' ')) +
+    '</span><span class="id">' + esc(e.short) + '</span></div>';
+  b.onclick = () => addMsg('agent', DATA.cards[e.id]);
+  queueEl.appendChild(b);
+}
+
+/* ------------------------------------------------ artifacts */
+const filesEl = document.getElementById('files');
+for (const f of DATA.files) {
+  const a = document.createElement('a');
+  a.href = 'assets/' + f; a.textContent = f;
+  filesEl.appendChild(a);
+}
+</script>
+</body>
+</html>

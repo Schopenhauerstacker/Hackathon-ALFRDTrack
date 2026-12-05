@@ -1,0 +1,10 @@
+tx_id,date,counterparty,amount,description
+lar-bank-202609-0035,2026-09-14,meridian green coffee,-7340.27,MERIDIAN GREEN COFFE MGC-2026-0815
+lar-bank-202609-0037,2026-09-14,meridian green coffee,-9.50,INTL PAY FEE MERIDIAN GREEN C
+lar-bank-202610-0027,2026-10-15,meridian green coffee,-4889.09,MERIDIAN GREEN COFFE MGC-2026-0915
+lar-bank-202610-0028,2026-10-15,meridian green coffee,-9.50,INTL PAY FEE MERIDIAN GREEN C
+lar-bank-202611-0027,2026-11-13,meridian green coffee,-11367.94,MERIDIAN GREEN COFFE MGC-2026-1014
+
+# facts
+"Rejected after invoice verification: volume changed from 648 to 1,500 kg at a constant $10.00/kg."
+"MGC-2026-1014: 785 kg quoted, 1,500 kg billed ($7,150.00 more); quantity billed exceeds quantity quoted, check with supplier."
