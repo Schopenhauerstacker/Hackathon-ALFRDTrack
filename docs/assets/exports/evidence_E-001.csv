@@ -1,0 +1,8 @@
+tx_id,date,counterparty,amount,description
+lar-bank-202611-0003,2026-11-03,Brewline Equipment,-414.00,BREWLINE EQUIPMENT BE-4289
+lar-bank-202611-0009,2026-11-06,Brewline Equipment,-414.00,BREWLINE EQUIPMENT BE-4310
+
+# facts
+"Two payments of GBP 414.00 to Brewline Equipment, 3 and 6 November 2026."
+Median interval for this supplier is 30 days; 5 prior payments never came within 20 days of each other.
+Amounts match to the penny and both reference invoice numbers BE-4289 and BE-4310.

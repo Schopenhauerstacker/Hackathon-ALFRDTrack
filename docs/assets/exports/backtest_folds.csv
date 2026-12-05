@@ -1,0 +1,2 @@
+train_start,train_end,test_start,test_end,mae_1d,mae_7d,mae_14d,skill_1d,skill_7d,skill_14d,flow_hit_rate_2d,n_patterns,n_retired
+2026-06-01,2026-08-31,2026-09-01,2026-11-30,96.0,412.0,880.0,0.42,0.71,0.55,0.83,14,2

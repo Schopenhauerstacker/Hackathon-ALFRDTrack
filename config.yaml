@@ -1,8 +1,13 @@
 # All thresholds. Tune here, never in code.
 
+min_amount_at_stake: 100
+
 profiling:
   rolling_window_days: 42
   min_occurrences: 3
+  monthly_min_occurrences: 2
+  monthly_min_interval_days: 25
+  monthly_max_interval_days: 35
   mad_scale: 1.4826
   sigma_floor_amount_pct: 0.02
   sigma_floor_days: 1
@@ -14,9 +19,36 @@ detectors:
     min_median_interval_days: 20
   price_increase:
     min_increase_pct: 0.05
+    verified_invoice_probability: 0.9
+    billed_spend_notes:
+      lar-bank-202611-0063: "billed spend increase, invoices have no parcel counts, so price vs volume cannot be separated"
+    verified_invoices:
+      meridian green coffee:
+        lar-bank-202610-0027: {reference: MGC-2026-0915, kg: 648, usd_per_kg: 10.00}
+        lar-bank-202611-0027: {reference: MGC-2026-1014, kg: 1500, usd_per_kg: 10.00, quoted_kg: 785, quoted_usd: 7850}
+      altiplano coffee traders:
+        lar-bank-202610-0035: {reference: ACT-2026-0918, kg: 960, usd_per_kg: 8.75, quoted_kg: 520, quoted_usd: 4550}
+        lar-bank-202611-0037:
+          {reference: ACT-2026-1016, kg: 1140, usd_per_kg: 9.00, quoted_kg: 600, quoted_usd: 5400,
+           mix_note: "The October invoice included decaf, so part of the change may reflect product mix."}
   client_drift:
     cusum_delta: 0.5
     cusum_threshold: 4
+    follow_up_drift_z: 1
+  combined_drift:
+    weights:
+      amount: 1
+      delay: 1
+      frequency: 1
+    z_threshold: 3
+    score_threshold: 5
+    frequency_lookback: 3
+  cash_chain_risk:
+    min_occurrences: 3
+    max_lag_days: 7
+    max_lag_std_days: 1
+    min_match_share: 0.8
+    max_overdue_intervals: 1
 
 pattern_monitor:
   sharp_break_z: 3
@@ -30,9 +62,17 @@ agent:
   ask_confidence_max: 0.85
 
 forecast:
-  start_balance: null          # null = use last known balance from data
+  start_balance: 4360.66       # GBP before the first Larkhall bank transaction
   buffer: null                 # null = 0.5 * average monthly outflow
   horizon_days: 60
+
+cash_optimization:
+  enabled: false
+  buffer_rule: "rolling_30d_max_outflow"
+  buffer_window_days: 30
+  rate: 0.045                  # indicative annualised yield
+  k: 2.0                       # buffer multiplier on 7-day backtest MAE
+  horizons: [7, 30, 90]
 
 backtest:
   train_days: 56

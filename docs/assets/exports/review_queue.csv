@@ -1,0 +1,5 @@
+edge_id,type,counterparty,amount_at_stake,probability,expected_value,status
+E-003,client_drift,Nunhead Steam,3150.00,0.64,2016.00,open
+E-004,pattern_break,Halfmoon Coffee Bar,2210.00,0.55,1215.50,open
+E-002,price_increase,Pressmark Packaging,552.00,0.78,430.56,open
+E-001,duplicate,Brewline Equipment,414.00,0.87,360.18,open

@@ -1,0 +1,9 @@
+tx_id,date,counterparty,amount,description
+lar-bank-202609-0008,2026-09-08,Nunhead Steam,1050.00,NUNHEAD STEAM LCR-1210
+lar-bank-202610-0011,2026-10-14,Nunhead Steam,1120.00,NUNHEAD STEAM LCR-1232
+lar-bank-202611-0015,2026-11-19,Nunhead Steam,980.00,NUNHEAD STEAM LCR-1251
+
+# facts
+"Nunhead Steam paid 4, then 9, then 13 days late over three invoices on 30-day terms."
+"CUSUM drift 5.1 exceeds threshold 4: this is a trend, not noise."
+"GBP 3,150.00 currently outstanding across open invoices."

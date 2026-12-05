@@ -1,0 +1,8 @@
+tx_id,date,counterparty,amount,description
+lar-bank-202609-0021,2026-09-29,Halfmoon Coffee Bar,2140.00,HALFMOON COFFEE LCR-1220 USD
+lar-bank-202610-0019,2026-10-28,Halfmoon Coffee Bar,2210.00,HALFMOON COFFEE LCR-1246 USD
+
+# facts
+Halfmoon pays monthly on a median 29-day interval; it is now 34 days since the last payment.
+"Deviation z = 2.3, inside the watch band: pattern is flagged, not yet retired."
+November invoice LCR-1273 was issued and shipped per Dashline waybill.

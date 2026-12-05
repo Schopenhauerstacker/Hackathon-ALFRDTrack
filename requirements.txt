@@ -1,8 +1,11 @@
 pandas
 numpy
 pyyaml
+pypdf
 matplotlib
 streamlit
 pytest
 anthropic
 openai
+questionary
+tqdm
