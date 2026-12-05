@@ -32,11 +32,11 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
          display: inline-block; margin-right: 5px; vertical-align: 1px; }
   /* ------------------------------------------------ layout */
-  main { flex: 1; display: grid; grid-template-columns: 1fr 290px; min-height: 0; }
-  .chat { display: flex; flex-direction: column; min-width: 0; }
-  .stream { flex: 1; overflow-y: auto; padding: 24px 28px 8px;
-            display: flex; flex-direction: column; gap: 14px; }
-  .msg { max-width: 660px; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 310px; min-height: 0; }
+  .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .stream { flex: 1; overflow-y: auto; min-height: 0; padding: 28px 32px 8px;
+            display: flex; flex-direction: column; gap: 16px; }
+  .msg { max-width: 720px; }
   .msg.agent {
     align-self: flex-start; background: var(--surface);
     border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px;
@@ -46,8 +46,8 @@
     padding: 8px 14px; color: var(--text); max-width: 480px;
   }
   .msg pre {
-    font: 12.5px/1.55 var(--mono); white-space: pre-wrap;
-    word-break: break-word; color: var(--text);
+    font: 13.5px/1.65 var(--mono); white-space: pre-wrap;
+    word-break: break-word; color: var(--text); overflow-x: auto;
   }
   .msg .meta { font-size: 11px; color: var(--faint); margin-bottom: 6px;
                letter-spacing: .05em; text-transform: uppercase; }
@@ -107,17 +107,23 @@
   }
   .edge:hover { background: var(--bg); border-color: var(--border); }
   .edge .top { display: flex; justify-content: space-between; gap: 8px;
-               font-size: 12.5px; }
-  .edge .cp { font-weight: 500; white-space: nowrap; overflow: hidden;
+               font-size: 13.5px; }
+  .edge .cp { font-weight: 600; white-space: nowrap; overflow: hidden;
               text-overflow: ellipsis; }
-  .edge .ev { font-family: var(--mono); font-size: 12px; flex: none; }
-  .edge .sub { display: flex; gap: 7px; align-items: center; margin-top: 3px;
-               font-size: 11.5px; color: var(--muted); }
-  .edge .id { font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
-  .st { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .edge .ev { font-family: var(--mono); font-size: 12.5px; font-weight: 600;
+              flex: none; color: var(--accent); }
+  .edge .sub { display: flex; gap: 7px; align-items: center; margin-top: 4px;
+               font-size: 12px; color: var(--muted); }
+  .edge .id { font-family: var(--mono); font-size: 11px; color: var(--faint);
+              margin-left: auto; }
+  .st { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .st.open { background: var(--warn); }
   .st.confirmed { background: var(--accent); }
   .st.dismissed { background: var(--faint); }
+  .stxt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .stxt.open { color: var(--warn); }
+  .stxt.confirmed { color: var(--accent); }
+  .stxt.dismissed { color: var(--faint); }
   .edge.dismissed { opacity: .45; }
   @media (max-width: 920px) { main { grid-template-columns: 1fr; } aside { display: none; } }
 </style>
@@ -137,6 +143,7 @@
     <div><b>MIDEX</b> <span>treasury analyst</span></div>
   </div>
   <div class="right">
+    <span id="stat"></span>
     <span>Larkhall Coffee Roasters · Keane &amp; Keith</span>
     <span><span class="dot"></span><span id="llm">…</span></span>
   </div>
@@ -271,6 +278,11 @@ async function refreshQueue() {
   const r = await fetch('/api/state');
   const j = await r.json();
   queueEl.innerHTML = '';
+  const open = j.queue.filter(e => e.status === 'open');
+  const ev = open.reduce((s, e) => s + e.ev, 0);
+  document.getElementById('stat').textContent =
+    open.length + ' open · £' +
+    ev.toLocaleString('en-GB', {minimumFractionDigits: 0}) + ' at stake';
   for (const e of j.queue) {
     const b = document.createElement('button');
     b.className = 'edge ' + e.status;
@@ -279,7 +291,8 @@ async function refreshQueue() {
       '</span><span class="ev">£' + e.ev.toLocaleString('en-GB',
         {minimumFractionDigits: 2, maximumFractionDigits: 2}) +
       '</span></div><div class="sub"><span class="st ' + e.status +
-      '"></span><span>' + esc(e.type.replaceAll('_',' ')) +
+      '"></span><span class="stxt ' + e.status + '">' + e.status +
+      '</span><span>' + esc(e.type.replaceAll('_',' ')) +
       '</span><span class="id">' + esc(e.short) + '</span></div>';
     b.onclick = () => selectEdge(e.id);
     queueEl.appendChild(b);
