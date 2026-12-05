@@ -75,6 +75,9 @@ def main() -> None:
     mode = sys.argv[1] if len(sys.argv) > 1 else "manager"
     if mode == "client":
         client_view()
+    elif mode == "web":
+        import web
+        web.main()
     else:
         manager_session()
 
