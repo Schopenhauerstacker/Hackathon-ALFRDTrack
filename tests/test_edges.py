@@ -359,6 +359,26 @@ def test_larkhall_edges_trace_exact_source_rows_and_have_no_duplicates(monkeypat
     assert "lar-bank-202608-0040" in altiplano["source_tx_ids"]
 
 
+def test_larkhall_keeps_distinct_pattern_breaks_and_late_receipt_drift():
+    ranked, _ = edges._edge_lists(load_transactions(), edges._empty_feedback())
+    by_kind = {(edge["counterparty"], edge["type"]): edge for edge in ranked}
+    for counterparty, driver, sign, pattern_tx, drift_tx in [
+        ("pilgrim coffee house", "amount", 1, "202607-0062", "202609-0045"),
+        ("tulse hill roost", "timing", -1, "202608-0049", "202610-0021"),
+        ("little fern", "timing", -1, "202608-0044", "202610-0015"),
+    ]:
+        pattern = by_kind[counterparty, "pattern_break"]
+        drift = by_kind[counterparty, "client_drift"]
+        assert pattern["stats"]["driver"] == driver
+        assert pattern["stats"]["trigger_z"] * sign > 0
+        assert drift["stats"]["delay_days"] > 0
+        assert pattern["stats"]["observed_through"] < drift["stats"]["signal_start"]
+        assert set(pattern["stats"]["follow_up_ids"]) & set(drift["source_tx_ids"])
+        assert f"lar-bank-{pattern_tx}" in pattern["source_tx_ids"]
+        assert f"lar-bank-{drift_tx}" in drift["source_tx_ids"]
+        assert "merged_pattern_break" not in drift["stats"]
+
+
 def test_generalization_uses_exact_client_and_isolated_source_rows():
     assert load_client_transactions("marram_moth").empty
     frame = load_client_transactions("marram-moth")

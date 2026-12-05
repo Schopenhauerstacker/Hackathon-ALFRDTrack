@@ -124,11 +124,24 @@ frequency z-scores; merging the evidence does not add a second stake.
 
 **Ranked stake: £8,662.70 across eight edges.** The one unranked edge adds
 £2,591.89 of separately disclosed stake, for **£11,254.59** including it.
-These are sums of modeled alert stakes, not losses or savings. Pattern
-breaks and client drift for the same payer can describe different episodes.
+These are sums of modeled alert stakes, not losses, savings, or unique
+receivables balances.
 Timing follow-up advances past missed slots without treating later on-schedule
 payments as late. This removed the HMRC pattern alert: the two VAT outflows
 are separate from the continuing monthly £673.12 PAYE/NIC payments.
+
+### Why three payers have two ranked alerts
+
+The audit checked the bank dates, amounts, and descriptions at the referenced
+statement rows. Some of the same receipts appear in both edges, as follow-up
+for the first change or as history for the second. That overlap does not
+make the deviations duplicates. All three pairs were kept separate:
+
+| Payer | Earlier pattern break | Later client drift | Why not merged |
+| --- | --- | --- | --- |
+| Pilgrim Coffee House | Receipt size: £1,625.90 on 20 Jul and £1,748.60 on 29 Jul (`lar-bank-202607-0043`, `lar-bank-202607-0062`), vs a £1,180 baseline. | Late timing: the signal began 18 Aug and triggered 18 Sep (`lar-bank-202609-0045`); subsequent gaps were 17 and 23 days vs a 9-day timing baseline. | The 18 Aug and 1 Sep receipts confirm larger amounts for the earlier edge and contribute to timing drift. The July trigger measures size, not lateness. |
+| Tulse Hill Roost | Early timing: 3 and 24 Aug (`lar-bank-202608-0004`, `lar-bank-202608-0049`) were each 14 days ahead of the old 21-day schedule. | Late timing against the newer 10-day baseline: 23 Sep and 12 Oct (`lar-bank-202609-0056`, `lar-bank-202610-0021`) followed gaps of 20 and 19 days. | The 23 Sep receipt was still ahead of the old schedule but late against the newer cadence. The two edges capture opposite changes with different trigger dates and baselines. |
+| Little Fern | Early timing: 3 and 19 Aug (`lar-bank-202608-0003`, `lar-bank-202608-0044`); 19 Aug was 8 days ahead of the old schedule. | Late timing against the newer 15-day baseline: 18 Sep started the signal and 9 Oct triggered it (`lar-bank-202609-0046`, `lar-bank-202610-0015`); the next two gaps were 24 days each. | The 18 Sep receipt is shared, but the August advance and October slowdown are opposite changes, not two alerts for the same delay. |
 
 ### `python -m src.edges` (ranked)
 
