@@ -220,6 +220,50 @@ def test_zero_naive_error_and_no_monitor_are_reported_as_null(monkeypatch, confi
     assert result["holdout"]["n_retired"] is None
 
 
+def test_backtest_comparison_uses_net_non_recurring_amount_per_calendar_day(monkeypatch, config):
+    dates = pd.date_range("2026-01-01", periods=57)
+    rows = [(date, 100, "weekly") for date in dates[::7]]
+    rows += [(dates[1], 90, "one-off credit"), (dates[2], -15, "one-off debit")]
+    rows += [(date, 5, f"one-off {i}") for i, date in enumerate(dates[15:])]
+    frame = transactions(*rows)
+    monkeypatch.setattr(backtest, "load_transactions", lambda: frame)
+    config["backtest"].update(train_days=15, test_days=14, step_days=14, holdout_days=14)
+
+    contract_before = backtest.run_backtest()
+    summary_before = backtest.backtest_summary()
+    result = backtest.run_backtest_comparison()
+
+    first = result["folds"][0]
+    assert first["non_recurring_daily_average"] == 5
+    for h in (1, 7, 14):
+        assert first[f"mae_{h}d"] == 0
+        assert first[f"skill_{h}d"] == 1
+        contract_fold = contract_before["folds"][0]
+        assert first[f"naive_mae_{h}d"] == pytest.approx(
+            contract_fold[f"mae_{h}d"] / (1 - contract_fold[f"skill_{h}d"])
+        )
+    assert result["holdout"]["non_recurring_daily_average"] == 5
+    assert backtest.run_backtest() == contract_before
+    assert backtest.backtest_summary() == summary_before
+
+
+def test_comparison_forecast_is_unchanged_when_unseen_holdout_flows_change(config):
+    dates = pd.date_range("2026-01-01", periods=57)
+    rows = [(date, 100, "weekly") for date in dates[::7]]
+    rows += [(dates[30], 150, "one-off before holdout"), (dates[-1], 0, "endpoint")]
+    history = forecast._prepare(transactions(*rows))
+    changed = forecast._prepare(transactions(*rows, (dates[-3], -10000, "unseen")))
+    config["backtest"].update(train_days=15, test_days=14, step_days=14, holdout_days=14)
+
+    _, holdout = backtest._evaluate(history, config, include_comparison=True)
+    _, modified = backtest._evaluate(changed, config, include_comparison=True)
+
+    assert holdout.comparison["non_recurring_daily_average"] == modified.comparison["non_recurring_daily_average"] == 10
+    assert holdout.balances["comparison"].equals(modified.balances["comparison"])
+    assert not holdout.balances["actual"].equals(modified.balances["actual"])
+    assert (holdout.balances["comparison"] - holdout.balances["balance"]).tolist() == list(range(10, 141, 10))
+
+
 def test_flow_hits_match_counterparty_and_sign_and_never_reuse_actual():
     flows = [(pd.Timestamp(date), party, amount) for date, party, amount in [
         ("2026-01-01", "payee", 1), ("2026-01-03", "payee", 1), ("2026-01-04", "other", 1),

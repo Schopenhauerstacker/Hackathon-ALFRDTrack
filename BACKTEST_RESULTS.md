@@ -2,8 +2,8 @@
 
 **The recurring-only forecast lost to the flat-balance baseline at all three
 horizons on average (7-day mean skill −41.65%). It beat the baseline at all three
-horizons in the final holdout (7-day skill +52.30%).** No non-recurring daily
-average was added.
+horizons in the final holdout (7-day skill +52.30%).** Recurring-only remains the
+contract forecast; the daily-average variant below is a backtest comparison only.
 
 ## Data and method
 
@@ -56,6 +56,34 @@ ranges are inclusive and in 2026.
 | Std dev | | | 323.35 / 441.25 | 3,074.49 / 1,916.39 | 8,384.57 / 2,871.58 | 15.72 pp | 55.56 pp | 79.82 pp | 9.94 pp | 0.86 | — |
 | **Holdout** | Sep 22–Nov 16 | Nov 17–Nov 30 | **1,002.94 / 1,054.31** | **3,039.53 / 6,371.95** | **190.74 / 9,173.45** | **+4.87%** | **+52.30%** | **+97.92%** | **75.00%** | **9** | — |
 
+## Comparison only: recurring + non-recurring daily average
+
+For each fold and the holdout, the comparison uses the same recurring schedule
+as the contract forecast. It sums the signed training-window transactions from
+counterparties **not** detected as recurring in that window, then divides by
+all 56 training calendar days, including days without transactions. Transactions
+from detected recurring counterparties are excluded from this average, even
+when an off-cycle payment was excluded from fitting their cadence. The
+comparison adds this constant net amount to each forecast day. Neither the
+schedule nor the average uses test or holdout outcomes. Both variants are scored
+at the same origins against the same flat-balance naive baseline.
+
+The comparison reduced mean development MAE versus recurring-only at 7 and 14
+days, but beat naive only at 14 days. It lost to both recurring-only and naive
+at all three holdout horizons.
+
+| Evaluation | Horizon | Recurring-only MAE (GBP) | Comparison MAE (GBP) | Naive MAE (GBP) | Recurring-only skill | Comparison skill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development mean | 1d | 1,431.23 | 1,555.69 | 1,402.64 | −5.51% | −14.83% |
+| Development mean | 7d | 5,523.04 | 4,606.50 | 4,192.98 | −41.65% | −4.91% |
+| Development mean | 14d | 8,702.25 | 6,822.15 | 7,511.72 | −4.08% | +13.85% |
+| Development std dev | 1d | 323.35 | 349.89 | 441.25 | 15.72 pp | 17.14 pp |
+| Development std dev | 7d | 3,074.49 | 2,755.55 | 1,916.39 | 55.56 pp | 14.96 pp |
+| Development std dev | 14d | 8,384.57 | 5,509.40 | 2,871.58 | 79.82 pp | 37.61 pp |
+| Holdout | 1d | 1,002.94 | 1,292.15 | 1,054.31 | +4.87% | −22.56% |
+| Holdout | 7d | 3,039.53 | 8,494.96 | 6,371.95 | +52.30% | −33.32% |
+| Holdout | 14d | 190.74 | 12,704.68 | 9,173.45 | +97.92% | −38.49% |
+
 ## 60-day forecast and what-if examples
 
 From the reconstructed £16,418.96 closing balance on 2026-11-30, the 20 detected
@@ -75,6 +103,7 @@ outflow. A delay shifts scheduled future dates without changing their amounts.
 ```sh
 python -m pytest -q
 python -c 'from pprint import pprint; from src.backtest import run_backtest; pprint(run_backtest())'
+python -c 'from pprint import pprint; from src.backtest import run_backtest_comparison; pprint(run_backtest_comparison())'
 python -c 'from src.plots import plot_backtest, plot_pattern; print(plot_backtest()); print(plot_pattern("stripe"))'
 ```
 

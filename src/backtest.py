@@ -1,4 +1,5 @@
 from collections import defaultdict, deque
+from dataclasses import dataclass
 from importlib import import_module
 from statistics import fmean, pstdev
 
@@ -22,7 +23,18 @@ METRICS = (
     *(f"skill_{h}d" for h in HORIZONS),
     "flow_hit_rate_2d", "n_patterns", "n_retired",
 )
+COMPARISON_METRICS = (
+    "non_recurring_daily_average",
+    *(f"{metric}_{h}d" for h in HORIZONS for metric in ("mae", "skill", "naive_mae")),
+)
 DAY = pd.Timedelta(days=1)
+
+
+@dataclass
+class _ScoredWindow:
+    metrics: dict
+    balances: pd.DataFrame
+    comparison: dict
 
 
 def _pattern_breaks(transactions: pd.DataFrame) -> list[dict] | None:
@@ -55,8 +67,8 @@ def _flow_hit_rate(flows: list[tuple], actual: pd.DataFrame, tolerance_days: int
 
 def _score_window(
     transactions: pd.DataFrame, balances: pd.Series, train_start: pd.Timestamp,
-    test_start: pd.Timestamp, test_end: pd.Timestamp, config: dict,
-) -> tuple[dict, pd.DataFrame]:
+    test_start: pd.Timestamp, test_end: pd.Timestamp, config: dict, *, include_comparison: bool,
+) -> _ScoredWindow:
     train_end = test_start - DAY
     train = transactions[transactions["date"].between(train_start, train_end)]
     actual = transactions[transactions["date"].between(test_start, test_end)]
@@ -66,22 +78,35 @@ def _score_window(
     forecast = _project(float(balances.at[train_end]), dates, flows)
     forecast["actual"] = balances.loc[dates].to_numpy()
 
-    retired = _pattern_breaks(train)
-    fold = {
+    dates_used = {
         "train_start": train_start.date().isoformat(),
         "train_end": train_end.date().isoformat(),
         "test_start": test_start.date().isoformat(),
         "test_end": test_end.date().isoformat(),
+    }
+    retired = _pattern_breaks(train)
+    fold = {
+        **dates_used,
         "flow_hit_rate_2d": _flow_hit_rate(flows, actual, config["backtest"]["flow_hit_tolerance_days"]),
         "n_patterns": len(patterns),
         "n_retired": None if retired is None else len({edge["counterparty"] for edge in retired}),
     }
+    comparison = {}
+    if include_comparison:
+        recurring_parties = {pattern.counterparty for pattern in patterns}
+        non_recurring = train.loc[~train["counterparty"].isin(recurring_parties), "amount"]
+        daily_average = float(non_recurring.sum()) / (test_start - train_start).days
+        comparison = {**dates_used, "non_recurring_daily_average": daily_average}
+
     # Keep the trained schedule fixed; rebase each horizon on the last available close.
     window = pd.date_range(train_end, test_end)
     actual_close = balances.loc[window].to_numpy()
     planned_close = _project(0.0, window, flows)["balance"].to_numpy()
+    if include_comparison:
+        comparison_close = planned_close + (window - train_end).days.to_numpy() * daily_average
+        forecast["comparison"] = (float(balances.at[train_end]) + comparison_close[1:]).round(2)
     for h in HORIZONS:
-        mae = skill = None
+        mae = skill = naive_mae = comparison_mae = comparison_skill = None
         if len(window) > h:
             actual_change = (actual_close[h:] - actual_close[:-h]).round(2)
             planned_change = (planned_close[h:] - planned_close[:-h]).round(2)
@@ -89,14 +114,23 @@ def _score_window(
             naive_mae = float(abs(actual_change).mean())
             if naive_mae:
                 skill = 1 - mae / naive_mae
+            if include_comparison:
+                comparison_change = (planned_change + h * daily_average).round(2)
+                comparison_mae = float(abs(actual_change - comparison_change).mean())
+                if naive_mae:
+                    comparison_skill = 1 - comparison_mae / naive_mae
         fold[f"mae_{h}d"] = mae
         fold[f"skill_{h}d"] = skill
-    return fold, forecast
+        if include_comparison:
+            comparison[f"mae_{h}d"] = comparison_mae
+            comparison[f"skill_{h}d"] = comparison_skill
+            comparison[f"naive_mae_{h}d"] = naive_mae
+    return _ScoredWindow(fold, forecast, comparison)
 
 
 def _evaluate(
-    transactions: pd.DataFrame, config: dict,
-) -> tuple[list[tuple[dict, pd.DataFrame]], tuple[dict, pd.DataFrame]]:
+    transactions: pd.DataFrame, config: dict, *, include_comparison: bool = False,
+) -> tuple[list[_ScoredWindow], _ScoredWindow]:
     balances = _daily_balances(transactions, config["forecast"]["start_balance"])
     settings = config["backtest"]
     train_days, test_days, step_days, holdout_days = (
@@ -116,23 +150,35 @@ def _evaluate(
         test_end = test_start + (test_days - 1) * DAY
         if test_end >= holdout_start:
             break
-        folds.append(_score_window(transactions, balances, train_start, test_start, test_end, config))
+        folds.append(_score_window(
+            transactions, balances, train_start, test_start, test_end, config,
+            include_comparison=include_comparison,
+        ))
         train_start += step_days * DAY
     holdout = _score_window(
         transactions, balances, holdout_start - train_days * DAY, holdout_start, last_date, config,
+        include_comparison=include_comparison,
     )
     return folds, holdout
 
 
-def run_backtest() -> dict:
-    folded, holdout = _evaluate(_prepare(load_transactions()), _config())
-    folds = [metrics for metrics, _ in folded]
+def _summarize(folds: list[dict], holdout: dict, metrics: tuple[str, ...]) -> dict:
     mean, std = {}, {}
-    for key in METRICS:
+    for key in metrics:
         values = [fold[key] for fold in folds if fold[key] is not None]
         mean[key] = fmean(values) if values else None
         std[key] = pstdev(values) if values else None
-    return {"folds": folds, "mean": mean, "std": std, "holdout": holdout[0]}
+    return {"folds": folds, "mean": mean, "std": std, "holdout": holdout}
+
+
+def run_backtest() -> dict:
+    folds, holdout = _evaluate(_prepare(load_transactions()), _config())
+    return _summarize([fold.metrics for fold in folds], holdout.metrics, METRICS)
+
+
+def run_backtest_comparison() -> dict:
+    folds, holdout = _evaluate(_prepare(load_transactions()), _config(), include_comparison=True)
+    return _summarize([fold.comparison for fold in folds], holdout.comparison, COMPARISON_METRICS)
 
 
 def backtest_summary() -> dict:

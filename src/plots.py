@@ -64,19 +64,22 @@ def plot_pattern(counterparty: str) -> str:
 
 
 def plot_backtest() -> str:
-    folds, holdout = _evaluate(_prepare(load_transactions()), _config())
+    folds, holdout = _evaluate(_prepare(load_transactions()), _config(), include_comparison=True)
     fig, ax = plt.subplots(figsize=(11, 5))
-    for i, (_, balances) in enumerate(folds):
-        ax.plot(balances["date"], balances["actual"], color="tab:blue",
-                label="Actual" if i == 0 else None)
-        ax.plot(balances["date"], balances["balance"], color="tab:orange", linestyle="--",
-                label="Recurring-only forecast" if i == 0 else None)
-    _, balances = holdout
-    ax.axvspan(balances["date"].iloc[0], balances["date"].iloc[-1],
+    series = (
+        ("actual", "Actual", "tab:blue", "-"),
+        ("balance", "Recurring-only forecast", "tab:orange", "--"),
+        ("comparison", "Recurring + non-recurring daily avg (comparison)", "tab:green", "-."),
+    )
+    for i, window in enumerate([*folds, holdout]):
+        balances = window.balances
+        for column, label, color, style in series:
+            ax.plot(balances["date"], balances[column], color=color, linestyle=style,
+                    label=label if i == 0 else None)
+    dates = holdout.balances["date"]
+    ax.axvspan(dates.iloc[0], dates.iloc[-1],
                color="tab:gray", alpha=0.12, label="Holdout")
-    ax.plot(balances["date"], balances["actual"], color="tab:blue")
-    ax.plot(balances["date"], balances["balance"], color="tab:orange", linestyle="--")
     ax.set(title="Walk-forward backtest: forecast vs actual", xlabel="Test date", ylabel="Balance (GBP)")
-    ax.legend()
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.25), ncol=2, frameon=False)
     fig.autofmt_xdate()
     return _save(fig, "backtest.png")
