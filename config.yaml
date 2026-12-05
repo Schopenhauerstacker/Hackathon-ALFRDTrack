@@ -1,0 +1,42 @@
+# All thresholds. Tune here, never in code.
+
+profiling:
+  rolling_window_days: 42
+  min_occurrences: 3
+  mad_scale: 1.4826
+  sigma_floor_amount_pct: 0.02
+  sigma_floor_days: 1
+
+detectors:
+  duplicate:
+    amount_tolerance_pct: 0.01
+    max_gap_days: 5
+    min_median_interval_days: 20
+  price_increase:
+    min_increase_pct: 0.05
+  client_drift:
+    cusum_delta: 0.5
+    cusum_threshold: 4
+
+pattern_monitor:
+  sharp_break_z: 3
+  watch_z: 2
+  watch_deviations: 2
+  watch_lookback: 3
+  missing_payment_sigma: 2
+
+agent:
+  ask_confidence_min: 0.5
+  ask_confidence_max: 0.85
+
+forecast:
+  start_balance: null          # null = use last known balance from data
+  buffer: null                 # null = 0.5 * average monthly outflow
+  horizon_days: 60
+
+backtest:
+  train_days: 56
+  test_days: 14
+  step_days: 14
+  holdout_days: 14
+  flow_hit_tolerance_days: 2
