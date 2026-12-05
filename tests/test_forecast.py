@@ -146,6 +146,46 @@ def test_fit_requires_distinct_dates_and_stable_intervals(config):
     assert [(p.counterparty, p.interval_days, p.amount) for p in patterns] == [("stable", 7, 13.0)]
 
 
+@pytest.mark.parametrize(
+    ("gap", "recurring"),
+    [(10, False), (24, False), (25, True), (30, True), (35, True), (36, False), (60, False)],
+)
+def test_two_dates_only_qualify_for_monthly_recurrence(monkeypatch, config, gap, recurring):
+    start = pd.Timestamp("2026-01-01")
+    interval = pd.Timedelta(days=gap)
+    second = start + interval
+    frame = transactions((start, -80, "supplier"), (second, -120, "supplier"))
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+
+    patterns = forecast._fit_patterns(forecast._prepare(frame), config)
+    projected = forecast.forecast_balance(1_000, gap, None)
+
+    assert [(p.interval_days, p.amount) for p in patterns] == ([(gap, -100.0)] if recurring else [])
+    assert projected.iloc[-1]["date"] == second + interval
+    assert projected["balance"].tolist() == [1_000.0] * (gap - 1) + [900.0 if recurring else 1_000.0]
+
+
+def test_two_monthly_net_flow_dates_must_have_the_same_direction(config):
+    frame = transactions(("2026-01-01", -80, "supplier"), ("2026-01-31", 120, "supplier"))
+
+    assert forecast._fit_patterns(forecast._prepare(frame), config) == []
+
+
+def test_monthly_questions_use_only_two_payment_patterns_and_keep_actual_amounts(config):
+    frame = transactions(
+        ("2026-01-01", 90, "client"), ("2026-01-31", 110, "client"),
+        ("2026-01-01", -1800, "supplier"), ("2026-01-01", -50, "supplier"),
+        ("2026-01-31", -1850, "supplier"),
+        ("2026-01-01", -100, "weekly"), ("2026-01-08", -100, "weekly"),
+        ("2026-01-15", -100, "weekly"),
+    )
+
+    assert forecast.monthly_confirmation_questions(frame) == [
+        "£90.00 from Client on 1 Jan 2026 and £110.00 on 31 Jan 2026. Is this a monthly payment?",
+        "£1,850.00 to Supplier on 1 Jan 2026 and 31 Jan 2026. Is this a monthly payment?",
+    ]
+
+
 def test_one_off_cycle_payment_does_not_erase_rent_or_shift_its_anchor(config):
     rent_dates = ["2026-08-03", "2026-09-01", "2026-10-01", "2026-11-02"]
     dates_with_two_off_cycle_payments = [*rent_dates, "2026-08-15", "2026-09-20"]
@@ -264,6 +304,25 @@ def test_comparison_forecast_is_unchanged_when_unseen_holdout_flows_change(confi
     assert (holdout.balances["comparison"] - holdout.balances["balance"]).tolist() == list(range(10, 141, 10))
 
 
+def test_idle_cash_is_disabled_by_default(monkeypatch):
+    def unexpected_load():
+        pytest.fail("Disabled cash optimization should not load transactions")
+
+    monkeypatch.setattr(forecast, "load_transactions", unexpected_load)
+    assert forecast.cash_optimization() == {
+        "enabled": False, "ladder": [], "total_investable": 0.0,
+        "total_estimated_annual_gain": 0.0, "total_horizon_gain": 0.0,
+        "buffer": None, "buffer_rule": "disabled",
+        "rate": forecast._config()["cash_optimization"]["rate"], "edge": None,
+    }
+
+
+@pytest.fixture
+def enabled_cash(config):
+    config["cash_optimization"]["enabled"] = True
+
+
+@pytest.mark.usefixtures("enabled_cash")
 @pytest.mark.parametrize(("balance", "investable"), [(10_000, 9_000), (990, 0)])
 def test_idle_cash_ladder_on_flat_balance(monkeypatch, config, balance, investable):
     frame = transactions(("2026-01-01", balance, "initial deposit"))
@@ -276,6 +335,7 @@ def test_idle_cash_ladder_on_flat_balance(monkeypatch, config, balance, investab
 
     result = forecast.cash_optimization()
 
+    assert result["enabled"] is True
     assert result["buffer"] == 1_000
     assert result["buffer_rule"] == "backtest_mae_7d"
     assert [rung["horizon_days"] for rung in result["ladder"]] == [90, 30, 7]
@@ -295,6 +355,7 @@ def test_idle_cash_ladder_on_flat_balance(monkeypatch, config, balance, investab
     assert edge["source_tx_ids"] == []
 
 
+@pytest.mark.usefixtures("enabled_cash")
 @pytest.mark.parametrize(("current_balance", "investable"), [(600, 100), (400, 0)])
 def test_idle_cash_does_not_invest_tomorrows_receipts(monkeypatch, config, current_balance, investable):
     frame = transactions(
@@ -312,6 +373,7 @@ def test_idle_cash_does_not_invest_tomorrows_receipts(monkeypatch, config, curre
     assert result["total_investable"] == investable
 
 
+@pytest.mark.usefixtures("enabled_cash")
 def test_idle_cash_uses_fallback_buffer_and_ladders_different_amounts(monkeypatch, config):
     frame = transactions(
         ("2026-01-01", -100, "regular outflow"), ("2026-01-11", -100, "regular outflow"),
@@ -335,6 +397,7 @@ def test_idle_cash_uses_fallback_buffer_and_ladders_different_amounts(monkeypatc
     assert result["edge"]["probability"] == 0
 
 
+@pytest.mark.usefixtures("enabled_cash")
 def test_idle_cash_explains_when_forecast_minimum_is_below_buffer(monkeypatch, config):
     frame = transactions(
         ("2026-01-01", -100, "weekly bill"), ("2026-01-08", -100, "weekly bill"),
@@ -351,6 +414,7 @@ def test_idle_cash_explains_when_forecast_minimum_is_below_buffer(monkeypatch, c
     )
 
 
+@pytest.mark.usefixtures("enabled_cash")
 def test_idle_cash_uses_monthly_outflow_if_mae_is_not_finite(monkeypatch, config):
     monkeypatch.setattr(forecast, "load_transactions", lambda: transactions(("2026-01-01", -40, "cost")))
     monkeypatch.setattr(backtest, "_recurring_backtest", lambda *_: ({"mean": {"mae_7d": float("nan")}}, [object()]))

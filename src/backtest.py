@@ -130,6 +130,7 @@ def _score_window(
 
 def _evaluate(
     transactions: pd.DataFrame, config: dict, *, include_comparison: bool = False,
+    include_holdout_comparison: bool = True,
 ) -> tuple[list[_ScoredWindow], _ScoredWindow]:
     balances = _daily_balances(transactions, config["forecast"]["start_balance"])
     settings = config["backtest"]
@@ -157,7 +158,7 @@ def _evaluate(
         train_start += step_days * DAY
     holdout = _score_window(
         transactions, balances, holdout_start - train_days * DAY, holdout_start, last_date, config,
-        include_comparison=include_comparison,
+        include_comparison=include_comparison and include_holdout_comparison,
     )
     return folds, holdout
 

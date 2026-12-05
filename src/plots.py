@@ -64,7 +64,13 @@ def plot_pattern(counterparty: str) -> str:
 
 
 def plot_backtest() -> str:
-    folds, holdout = _evaluate(_prepare(load_transactions()), _config(), include_comparison=True)
+    folds, holdout = _evaluate(
+        _prepare(load_transactions()), _config(), include_comparison=True, include_holdout_comparison=False,
+    )
+    return _plot_backtest(folds, holdout)
+
+
+def _plot_backtest(folds, holdout) -> str:
     fig, ax = plt.subplots(figsize=(11, 5))
     series = (
         ("actual", "Actual", "tab:blue", "-"),
@@ -74,6 +80,8 @@ def plot_backtest() -> str:
     for i, window in enumerate([*folds, holdout]):
         balances = window.balances
         for column, label, color, style in series:
+            if column not in balances:
+                continue
             ax.plot(balances["date"], balances[column], color=color, linestyle=style,
                     label=label if i == 0 else None)
     dates = holdout.balances["date"]

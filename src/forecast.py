@@ -26,6 +26,7 @@ class _Pattern:
     interval_days: int
     amount: float
     source_tx_ids: tuple[str, ...]
+    monthly_payments: tuple[tuple[pd.Timestamp, float], ...] = ()
 
 
 def _config() -> dict:
@@ -67,6 +68,12 @@ def _recurring_observations(daily: pd.Series, config: dict) -> tuple[pd.Series, 
     sharp_break_z = config["pattern_monitor"]["sharp_break_z"]
     tolerance = profile["sigma_floor_days"] * sharp_break_z
     if len(daily) < profile["min_occurrences"]:
+        if len(daily) >= profile["monthly_min_occurrences"] and (daily.gt(0).all() or daily.lt(0).all()):
+            interval = _stable_interval(daily, tolerance)
+            min_days = profile["monthly_min_interval_days"]
+            max_days = profile["monthly_max_interval_days"]
+            if interval is not None and min_days <= interval <= max_days:
+                return daily, interval
         return None
     interval = _stable_interval(daily, tolerance)
     if interval is not None:
@@ -101,7 +108,8 @@ def _fit_patterns(transactions: pd.DataFrame, config: dict) -> list[_Pattern]:
     patterns = []
     for counterparty, group in transactions.groupby("counterparty"):
         daily = group.groupby("date")["amount"].sum()
-        recurring = _recurring_observations(daily[daily != 0], config)
+        daily = daily[daily != 0]
+        recurring = _recurring_observations(daily, config)
         if recurring is None:
             continue
         retained, interval = recurring
@@ -109,8 +117,35 @@ def _fit_patterns(transactions: pd.DataFrame, config: dict) -> list[_Pattern]:
         if not amount:
             continue
         source_ids = tuple(group.loc[group["date"].isin(retained.index), "tx_id"]) if "tx_id" in group else ()
-        patterns.append(_Pattern(counterparty, retained.index[-1], int(interval + 0.5), amount, source_ids))
+        monthly_payments = ()
+        if len(daily) == 2 and len(daily) < config["profiling"]["min_occurrences"]:
+            monthly_payments = tuple(retained.items())
+        patterns.append(
+            _Pattern(counterparty, retained.index[-1], int(interval + 0.5), amount, source_ids, monthly_payments)
+        )
     return patterns
+
+
+def monthly_confirmation_questions(transactions: pd.DataFrame | None = None) -> list[str]:
+    if transactions is None:
+        transactions = load_transactions()
+    patterns = _fit_patterns(_prepare(transactions), _config())
+    questions = []
+    for pattern in patterns:
+        if not pattern.monthly_payments:
+            continue
+        (first_date, first_amount), (second_date, second_amount) = pattern.monthly_payments
+        direction = "to" if first_amount < 0 else "from"
+        party = pattern.counterparty.title()
+        first = f"{first_date.day} {first_date:%b %Y}"
+        second = f"{second_date.day} {second_date:%b %Y}"
+        payment = f"£{abs(first_amount):,.2f} {direction} {party} on {first}"
+        if first_amount == second_amount:
+            payment += f" and {second}"
+        else:
+            payment += f" and £{abs(second_amount):,.2f} on {second}"
+        questions.append(f"{payment}. Is this a monthly payment?")
+    return questions
 
 
 def _scheduled_flows(
@@ -225,10 +260,23 @@ def _cash_backtest(transactions: pd.DataFrame, config: dict) -> tuple[float | No
 
 
 def cash_optimization() -> dict:
-    transactions = _prepare(load_transactions())
     config = _config()
     settings = config["cash_optimization"]
-    rate, k = float(settings["rate"]), float(settings["k"])
+    rate = float(settings["rate"])
+    if not settings.get("enabled", False):
+        return {
+            "enabled": False,
+            "ladder": [],
+            "total_investable": 0.0,
+            "total_estimated_annual_gain": 0.0,
+            "total_horizon_gain": 0.0,
+            "buffer": None,
+            "buffer_rule": "disabled",
+            "rate": rate,
+            "edge": None,
+        }
+    transactions = _prepare(load_transactions())
+    k = float(settings["k"])
     horizons = sorted(settings.get("horizons", (7, 30, 90)), reverse=True)
     current_balance = float(_daily_balances(transactions, config["forecast"]["start_balance"]).iloc[-1])
     forecast, patterns, flows = _forecast_projection(transactions, config, current_balance, horizons[0], None)
@@ -286,6 +334,7 @@ def cash_optimization() -> dict:
         capacity_fact = f"£0.00 is investable because {limiting_balance} does not exceed the £{buffer:,.2f} buffer."
 
     return {
+        "enabled": True,
         "ladder": ladder,
         "total_investable": total_investable,
         "total_estimated_annual_gain": total_estimated_annual_gain,
