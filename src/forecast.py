@@ -6,6 +6,7 @@ import pandas as pd
 import yaml
 
 from ._counterparty import normalize_counterparty
+from ._supplier_payments import load_supplier_invoices, match_supplier_payments
 
 try:
     from .data import load_transactions
@@ -146,6 +147,11 @@ def monthly_confirmation_questions(transactions: pd.DataFrame | None = None) -> 
             payment += f" and £{abs(second_amount):,.2f} on {second}"
         questions.append(f"{payment}. Is this a monthly payment?")
     return questions
+
+
+def supplier_payment_timing() -> dict:
+    invoices = load_supplier_invoices(ROOT / "keane-keith-pack")
+    return match_supplier_payments(invoices, _prepare(load_transactions()))
 
 
 def _scheduled_flows(

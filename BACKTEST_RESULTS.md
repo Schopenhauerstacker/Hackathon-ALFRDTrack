@@ -250,6 +250,136 @@ examples, not the current accountant's queue.
 
 </details>
 
+## Supplier payment timing
+
+All 81 supplier bill PDFs and six UBL XML copies in the Larkhall `bills/`
+folders contain due dates. The six XML files duplicate invoice IDs already
+present as PDFs. Where both formats exist, the report uses the structured UBL
+record. For `BCI-5512`, the UBL payable is £3,600.00 while the PDF says
+£4,320.00; the bank debit is £3,600.00 and explicitly references `BCI-5512`.
+
+Invoices are processed by invoice date, then ID. Each receives the earliest
+unused bank debit on or after the invoice date with the same normalized
+supplier, currency and amount to the penny. The report maps the bank's
+truncated Merton Hygiene and Southbank Roaster supplier names to their full
+names. It makes no FX conversions or split-payment assumptions; an unmatched
+invoice is not necessarily unpaid. **Negative days mean early; positive days
+mean late.** Averages exclude unmatched invoices. There are **65 matches**
+and **16 unmatched invoices**.
+
+| Supplier | Matched | Unmatched | Avg. days from due |
+| --- | --- | --- | --- |
+| Altiplano Coffee Traders | 0 | 6 | — |
+| Bluebell Coffee Imports Ltd | 5 | 1 | +0.00 |
+| Brewline Equipment Ltd | 6 | 1 | -0.50 |
+| Dashline Couriers | 12 | 0 | +0.00 |
+| Keane & Keith | 6 | 0 | +0.00 |
+| Meridian Green Coffee | 0 | 6 | — |
+| Merton Hygiene Supplies Ltd | 7 | 0 | +0.00 |
+| Northfold Labels | 7 | 0 | -0.43 |
+| Pressmark Packaging Ltd | 6 | 1 | -4.50 |
+| Southbank Roaster Spares Ltd | 7 | 0 | +0.29 |
+| Stockwell Arches Ltd | 4 | 0 | +0.00 |
+| Volt & Co | 5 | 1 | +0.00 |
+
+### Unmatched invoices
+
+| Invoice ID | Supplier | Invoice date | Due date | Amount | Reason |
+| --- | --- | --- | --- | --- | --- |
+| [ACT-2026-0618](keane-keith-pack/worked-examples/larkhall/bills/altiplano_coffee_traders_ACT-2026-0618.pdf) | Altiplano Coffee Traders | 2026-06-18 | 2026-07-18 | USD 3,700.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [ACT-2026-0718](keane-keith-pack/worked-examples/larkhall/bills/altiplano_coffee_traders_ACT-2026-0718.pdf) | Altiplano Coffee Traders | 2026-07-18 | 2026-08-17 | USD 3,800.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [ACT-2026-0818](keane-keith-pack/worked-examples/larkhall/bills/altiplano_coffee_traders_ACT-2026-0818.pdf) | Altiplano Coffee Traders | 2026-08-18 | 2026-09-17 | USD 6,800.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [ACT-2026-0918](keane-keith-pack/clients/larkhall/bills/altiplano_coffee_traders_ACT-2026-0918.pdf) | Altiplano Coffee Traders | 2026-09-18 | 2026-10-18 | USD 8,400.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [ACT-2026-1016](keane-keith-pack/clients/larkhall/bills/altiplano_coffee_traders_ACT-2026-1016.pdf) | Altiplano Coffee Traders | 2026-10-16 | 2026-11-15 | USD 10,260.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [ACT-2026-1118](keane-keith-pack/clients/larkhall/bills/altiplano_coffee_traders_ACT-2026-1118.pdf) | Altiplano Coffee Traders | 2026-11-18 | 2026-12-18 | USD 4,752.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [BCI-5549](keane-keith-pack/clients/larkhall/bills/e-invoices/BCI-5549.xml) | Bluebell Coffee Imports Ltd | 2026-11-09 | 2026-12-09 | GBP 4,324.00 | No same-supplier debit in the same currency for the exact amount |
+| [BE-4310](keane-keith-pack/clients/larkhall/bills/brewline_equipment_BE-4310.pdf) | Brewline Equipment Ltd | 2026-11-24 | 2026-12-08 | GBP 174.00 | No same-supplier debit in the same currency for the exact amount |
+| [MGC-2026-0615](keane-keith-pack/worked-examples/larkhall/bills/meridian_green_coffee_MGC-2026-0615.pdf) | Meridian Green Coffee | 2026-06-15 | 2026-07-15 | USD 6,200.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [MGC-2026-0715](keane-keith-pack/worked-examples/larkhall/bills/meridian_green_coffee_MGC-2026-0715.pdf) | Meridian Green Coffee | 2026-07-15 | 2026-08-14 | USD 6,350.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [MGC-2026-0815](keane-keith-pack/worked-examples/larkhall/bills/meridian_green_coffee_MGC-2026-0815.pdf) | Meridian Green Coffee | 2026-08-15 | 2026-09-14 | USD 9,800.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [MGC-2026-0915](keane-keith-pack/clients/larkhall/bills/meridian_green_coffee_MGC-2026-0915.pdf) | Meridian Green Coffee | 2026-09-15 | 2026-10-15 | USD 6,480.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [MGC-2026-1014](keane-keith-pack/clients/larkhall/bills/meridian_green_coffee_MGC-2026-1014.pdf) | Meridian Green Coffee | 2026-10-14 | 2026-11-13 | USD 15,000.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [MGC-2026-1116](keane-keith-pack/clients/larkhall/bills/meridian_green_coffee_MGC-2026-1116.pdf) | Meridian Green Coffee | 2026-11-16 | 2026-12-16 | USD 8,200.00 | No GBP debit can be matched to a USD invoice without FX conversion |
+| [PM-2026-1120](keane-keith-pack/clients/larkhall/bills/pressmark_packaging_PM-2026-1120.pdf) | Pressmark Packaging Ltd | 2026-11-20 | 2026-12-20 | GBP 504.00 | No same-supplier debit in the same currency for the exact amount |
+| [VC-2026-11](keane-keith-pack/clients/larkhall/bills/volt_and_co_VC-2026-11.pdf) | Volt & Co | 2026-11-23 | 2026-12-01 | GBP 468.00 | No same-supplier debit in the same currency for the exact amount |
+
+### Matched invoice-to-bank-line traces
+
+<details>
+<summary>All 65 matched payments</summary>
+
+| Supplier | Invoice ID | Invoice date | Due date | Payment date | Days from due | Amount | Bank line ID and source |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Bluebell Coffee Imports Ltd | [BCI-5462](keane-keith-pack/worked-examples/larkhall/bills/e-invoices/BCI-5462.xml) | 2026-06-08 | 2026-07-08 | 2026-07-08 | 0 | GBP 3,360.00 | `lar-bank-202607-0020` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 20) |
+| Bluebell Coffee Imports Ltd | [BCI-5472](keane-keith-pack/worked-examples/larkhall/bills/e-invoices/BCI-5472.xml) | 2026-07-08 | 2026-08-07 | 2026-08-07 | 0 | GBP 3,480.00 | `lar-bank-202608-0015` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 15) |
+| Bluebell Coffee Imports Ltd | [BCI-5482](keane-keith-pack/worked-examples/larkhall/bills/e-invoices/BCI-5482.xml) | 2026-08-08 | 2026-09-07 | 2026-09-07 | 0 | GBP 8,400.00 | `lar-bank-202609-0020` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 20) |
+| Bluebell Coffee Imports Ltd | [BCI-5478](keane-keith-pack/clients/larkhall/bills/e-invoices/BCI-5478.xml) | 2026-09-07 | 2026-10-07 | 2026-10-07 | 0 | GBP 6,080.00 | `lar-bank-202610-0014` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 14) |
+| Bluebell Coffee Imports Ltd | [BCI-5512](keane-keith-pack/clients/larkhall/bills/e-invoices/BCI-5512.xml) | 2026-10-06 | 2026-11-05 | 2026-11-05 | 0 | GBP 3,600.00 | `lar-bank-202611-0011` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 11) |
+| Brewline Equipment Ltd | [BE-3961](keane-keith-pack/worked-examples/larkhall/bills/brewline_equipment_BE-3961.pdf) | 2026-06-16 | 2026-06-30 | 2026-06-30 | 0 | GBP 228.00 | `lar-bank-202606-0044` ([2026-06.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-06.csv), row 44) |
+| Brewline Equipment Ltd | [BE-3971](keane-keith-pack/worked-examples/larkhall/bills/brewline_equipment_BE-3971.pdf) | 2026-07-16 | 2026-07-30 | 2026-07-30 | 0 | GBP 228.00 | `lar-bank-202607-0063` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 63) |
+| Brewline Equipment Ltd | [BE-3981](keane-keith-pack/worked-examples/larkhall/bills/brewline_equipment_BE-3981.pdf) | 2026-08-16 | 2026-09-01 | 2026-09-01 | 0 | GBP 228.00 | `lar-bank-202609-0005` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 5) |
+| Brewline Equipment Ltd | [BE-4102](keane-keith-pack/clients/larkhall/bills/brewline_equipment_BE-4102.pdf) | 2026-09-15 | 2026-09-15 | 2026-09-15 | 0 | GBP 4,800.00 | `lar-bank-202609-0040` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 40) |
+| Brewline Equipment Ltd | [BE-4198](keane-keith-pack/clients/larkhall/bills/brewline_equipment_BE-4198.pdf) | 2026-10-12 | 2026-10-26 | 2026-10-26 | 0 | GBP 288.00 | `lar-bank-202610-0052` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 52) |
+| Brewline Equipment Ltd | [BE-4289](keane-keith-pack/clients/larkhall/bills/brewline_equipment_BE-4289.pdf) | 2026-11-16 | 2026-11-30 | 2026-11-27 | -3 | GBP 318.00 | `lar-bank-202611-0062` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 62) |
+| Dashline Couriers | [DL-EXP-202606](keane-keith-pack/worked-examples/larkhall/bills/dashline_couriers_DL-EXP-202606.pdf) | 2026-06-26 | 2026-07-10 | 2026-07-10 | 0 | GBP 185.00 | `lar-bank-202607-0025` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 25) |
+| Dashline Couriers | [DL-UK-202606](keane-keith-pack/worked-examples/larkhall/bills/dashline_couriers_DL-UK-202606.pdf) | 2026-06-26 | 2026-07-10 | 2026-07-10 | 0 | GBP 264.00 | `lar-bank-202607-0024` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 24) |
+| Dashline Couriers | [DL-EXP-202607](keane-keith-pack/worked-examples/larkhall/bills/dashline_couriers_DL-EXP-202607.pdf) | 2026-07-26 | 2026-08-10 | 2026-08-10 | 0 | GBP 185.00 | `lar-bank-202608-0024` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 24) |
+| Dashline Couriers | [DL-UK-202607](keane-keith-pack/worked-examples/larkhall/bills/dashline_couriers_DL-UK-202607.pdf) | 2026-07-26 | 2026-08-10 | 2026-08-10 | 0 | GBP 264.00 | `lar-bank-202608-0023` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 23) |
+| Dashline Couriers | [DL-EXP-202608](keane-keith-pack/worked-examples/larkhall/bills/dashline_couriers_DL-EXP-202608.pdf) | 2026-08-26 | 2026-09-09 | 2026-09-09 | 0 | GBP 185.00 | `lar-bank-202609-0027` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 27) |
+| Dashline Couriers | [DL-UK-202608](keane-keith-pack/worked-examples/larkhall/bills/dashline_couriers_DL-UK-202608.pdf) | 2026-08-26 | 2026-09-09 | 2026-09-09 | 0 | GBP 264.00 | `lar-bank-202609-0026` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 26) |
+| Dashline Couriers | [DL-UK-202609](keane-keith-pack/clients/larkhall/bills/dashline_couriers_DL-UK-202609.pdf) | 2026-09-24 | 2026-10-09 | 2026-10-09 | 0 | GBP 294.00 | `lar-bank-202610-0016` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 16) |
+| Dashline Couriers | [DL-EXP-202609](keane-keith-pack/clients/larkhall/bills/dashline_couriers_DL-EXP-202609.pdf) | 2026-09-26 | 2026-10-09 | 2026-10-09 | 0 | GBP 190.00 | `lar-bank-202610-0017` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 17) |
+| Dashline Couriers | [DL-UK-202610](keane-keith-pack/clients/larkhall/bills/dashline_couriers_DL-UK-202610.pdf) | 2026-10-24 | 2026-11-09 | 2026-11-09 | 0 | GBP 330.00 | `lar-bank-202611-0019` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 19) |
+| Dashline Couriers | [DL-EXP-202610](keane-keith-pack/clients/larkhall/bills/dashline_couriers_DL-EXP-202610.pdf) | 2026-10-26 | 2026-11-09 | 2026-11-09 | 0 | GBP 195.00 | `lar-bank-202611-0020` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 20) |
+| Dashline Couriers | [DL-UK-202611](keane-keith-pack/clients/larkhall/bills/dashline_couriers_DL-UK-202611.pdf) | 2026-11-24 | 2026-11-27 | 2026-11-27 | 0 | GBP 408.00 | `lar-bank-202611-0063` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 63) |
+| Dashline Couriers | [DL-EXP-202611](keane-keith-pack/clients/larkhall/bills/dashline_couriers_DL-EXP-202611.pdf) | 2026-11-26 | 2026-11-27 | 2026-11-27 | 0 | GBP 205.00 | `lar-bank-202611-0064` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 64) |
+| Keane & Keith | [KK-2026-0601](keane-keith-pack/worked-examples/larkhall/bills/keane_keith_KK-2026-0601.pdf) | 2026-06-25 | 2026-07-01 | 2026-07-01 | 0 | GBP 456.00 | `lar-bank-202607-0005` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 5) |
+| Keane & Keith | [KK-2026-0701](keane-keith-pack/worked-examples/larkhall/bills/keane_keith_KK-2026-0701.pdf) | 2026-07-25 | 2026-08-03 | 2026-08-03 | 0 | GBP 456.00 | `lar-bank-202608-0007` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 7) |
+| Keane & Keith | [KK-2026-0801](keane-keith-pack/worked-examples/larkhall/bills/keane_keith_KK-2026-0801.pdf) | 2026-08-25 | 2026-09-01 | 2026-09-01 | 0 | GBP 456.00 | `lar-bank-202609-0006` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 6) |
+| Keane & Keith | [KK-2026-0901](keane-keith-pack/clients/larkhall/bills/keane_keith_KK-2026-0901.pdf) | 2026-09-25 | 2026-09-30 | 2026-09-30 | 0 | GBP 456.00 | `lar-bank-202609-0069` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 69) |
+| Keane & Keith | [KK-2026-1001](keane-keith-pack/clients/larkhall/bills/keane_keith_KK-2026-1001.pdf) | 2026-10-25 | 2026-10-30 | 2026-10-30 | 0 | GBP 456.00 | `lar-bank-202610-0062` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 62) |
+| Keane & Keith | [KK-2026-1101](keane-keith-pack/clients/larkhall/bills/keane_keith_KK-2026-1101.pdf) | 2026-11-25 | 2026-11-30 | 2026-11-30 | 0 | GBP 456.00 | `lar-bank-202611-0073` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 73) |
+| Merton Hygiene Supplies Ltd | [MHS-2026-06](keane-keith-pack/worked-examples/larkhall/bills/merton_hygiene_supplies_MHS-2026-06.pdf) | 2026-06-21 | 2026-07-06 | 2026-07-06 | 0 | GBP 78.00 | `lar-bank-202607-0016` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 16) |
+| Merton Hygiene Supplies Ltd | [MHS-2026-07](keane-keith-pack/worked-examples/larkhall/bills/merton_hygiene_supplies_MHS-2026-07.pdf) | 2026-07-21 | 2026-08-04 | 2026-08-04 | 0 | GBP 78.00 | `lar-bank-202608-0010` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 10) |
+| Merton Hygiene Supplies Ltd | [MHS-2026-08](keane-keith-pack/worked-examples/larkhall/bills/merton_hygiene_supplies_MHS-2026-08.pdf) | 2026-08-21 | 2026-09-04 | 2026-09-04 | 0 | GBP 78.00 | `lar-bank-202609-0014` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 14) |
+| Merton Hygiene Supplies Ltd | [MHS-2026-091](keane-keith-pack/clients/larkhall/bills/merton_hygiene_supplies_MHS-2026-091.pdf) | 2026-09-04 | 2026-09-18 | 2026-09-18 | 0 | GBP 98.40 | `lar-bank-202609-0047` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 47) |
+| Merton Hygiene Supplies Ltd | [MHS-2026-101](keane-keith-pack/clients/larkhall/bills/merton_hygiene_supplies_MHS-2026-101.pdf) | 2026-10-05 | 2026-10-19 | 2026-10-19 | 0 | GBP 112.80 | `lar-bank-202610-0037` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 37) |
+| Merton Hygiene Supplies Ltd | [MHS-2026-111](keane-keith-pack/clients/larkhall/bills/merton_hygiene_supplies_MHS-2026-111.pdf) | 2026-11-02 | 2026-11-16 | 2026-11-16 | 0 | GBP 105.60 | `lar-bank-202611-0039` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 39) |
+| Merton Hygiene Supplies Ltd | [MHS-2026-112](keane-keith-pack/clients/larkhall/bills/merton_hygiene_supplies_MHS-2026-112.pdf) | 2026-11-18 | 2026-11-27 | 2026-11-27 | 0 | GBP 115.20 | `lar-bank-202611-0065` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 65) |
+| Northfold Labels | [NF-8764](keane-keith-pack/worked-examples/larkhall/bills/northfold_labels_NF-8764.pdf) | 2026-06-12 | 2026-06-26 | 2026-06-26 | 0 | GBP 318.00 | `lar-bank-202606-0038` ([2026-06.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-06.csv), row 38) |
+| Northfold Labels | [NF-8774](keane-keith-pack/worked-examples/larkhall/bills/northfold_labels_NF-8774.pdf) | 2026-07-12 | 2026-07-26 | 2026-07-27 | +1 | GBP 318.00 | `lar-bank-202607-0059` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 59) |
+| Northfold Labels | [NF-8784](keane-keith-pack/worked-examples/larkhall/bills/northfold_labels_NF-8784.pdf) | 2026-08-12 | 2026-08-26 | 2026-08-26 | 0 | GBP 318.00 | `lar-bank-202608-0056` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 56) |
+| Northfold Labels | [NF-8812](keane-keith-pack/clients/larkhall/bills/northfold_labels_NF-8812.pdf) | 2026-09-10 | 2026-09-24 | 2026-09-24 | 0 | GBP 324.00 | `lar-bank-202609-0060` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 60) |
+| Northfold Labels | [NF-8841](keane-keith-pack/clients/larkhall/bills/northfold_labels_NF-8841.pdf) | 2026-10-08 | 2026-10-22 | 2026-10-22 | 0 | GBP 342.00 | `lar-bank-202610-0045` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 45) |
+| Northfold Labels | [NF-8865](keane-keith-pack/clients/larkhall/bills/northfold_labels_NF-8865.pdf) | 2026-10-26 | 2026-11-09 | 2026-11-09 | 0 | GBP 372.00 | `lar-bank-202611-0018` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 18) |
+| Northfold Labels | [NF-8892](keane-keith-pack/clients/larkhall/bills/northfold_labels_NF-8892.pdf) | 2026-11-17 | 2026-12-01 | 2026-11-27 | -4 | GBP 330.00 | `lar-bank-202611-0061` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 61) |
+| Pressmark Packaging Ltd | [PM-2026-0610](keane-keith-pack/worked-examples/larkhall/bills/pressmark_packaging_PM-2026-0610.pdf) | 2026-06-10 | 2026-07-10 | 2026-06-11 | -29 | GBP 1,092.00 | `lar-bank-202606-0013` ([2026-06.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-06.csv), row 13) |
+| Pressmark Packaging Ltd | [PM-2026-0710](keane-keith-pack/worked-examples/larkhall/bills/pressmark_packaging_PM-2026-0710.pdf) | 2026-07-10 | 2026-08-09 | 2026-08-10 | +1 | GBP 1,092.00 | `lar-bank-202608-0022` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 22) |
+| Pressmark Packaging Ltd | [PM-2026-0810](keane-keith-pack/worked-examples/larkhall/bills/pressmark_packaging_PM-2026-0810.pdf) | 2026-08-10 | 2026-09-09 | 2026-09-09 | 0 | GBP 1,092.00 | `lar-bank-202609-0025` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 25) |
+| Pressmark Packaging Ltd | [PM-2026-0912](keane-keith-pack/clients/larkhall/bills/pressmark_packaging_PM-2026-0912.pdf) | 2026-09-11 | 2026-10-11 | 2026-10-12 | +1 | GBP 1,092.00 | `lar-bank-202610-0022` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 22) |
+| Pressmark Packaging Ltd | [PM-2026-1018](keane-keith-pack/clients/larkhall/bills/pressmark_packaging_PM-2026-1018.pdf) | 2026-10-14 | 2026-11-13 | 2026-11-13 | 0 | GBP 1,284.00 | `lar-bank-202611-0029` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 29) |
+| Pressmark Packaging Ltd | [PM-2026-1104](keane-keith-pack/clients/larkhall/bills/pressmark_packaging_PM-2026-1104.pdf) | 2026-11-04 | 2026-11-18 | 2026-11-18 | 0 | GBP 849.60 | `lar-bank-202611-0045` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 45) |
+| Southbank Roaster Spares Ltd | [SRS-2026-06](keane-keith-pack/worked-examples/larkhall/bills/southbank_roaster_spares_SRS-2026-06.pdf) | 2026-06-19 | 2026-07-03 | 2026-07-03 | 0 | GBP 114.00 | `lar-bank-202607-0011` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 11) |
+| Southbank Roaster Spares Ltd | [SRS-2026-07](keane-keith-pack/worked-examples/larkhall/bills/southbank_roaster_spares_SRS-2026-07.pdf) | 2026-07-19 | 2026-08-03 | 2026-08-03 | 0 | GBP 114.00 | `lar-bank-202608-0006` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 6) |
+| Southbank Roaster Spares Ltd | [SRS-2026-08](keane-keith-pack/worked-examples/larkhall/bills/southbank_roaster_spares_SRS-2026-08.pdf) | 2026-08-19 | 2026-09-02 | 2026-09-02 | 0 | GBP 114.00 | `lar-bank-202609-0011` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 11) |
+| Southbank Roaster Spares Ltd | [SRS-2026-091](keane-keith-pack/clients/larkhall/bills/southbank_roaster_spares_SRS-2026-091.pdf) | 2026-09-09 | 2026-09-23 | 2026-09-23 | 0 | GBP 162.00 | `lar-bank-202609-0058` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 58) |
+| Southbank Roaster Spares Ltd | [SRS-2026-101](keane-keith-pack/clients/larkhall/bills/southbank_roaster_spares_SRS-2026-101.pdf) | 2026-10-07 | 2026-10-21 | 2026-10-21 | 0 | GBP 192.00 | `lar-bank-202610-0043` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 43) |
+| Southbank Roaster Spares Ltd | [SRS-2026-111](keane-keith-pack/clients/larkhall/bills/southbank_roaster_spares_SRS-2026-111.pdf) | 2026-11-03 | 2026-11-17 | 2026-11-17 | 0 | GBP 138.00 | `lar-bank-202611-0043` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 43) |
+| Southbank Roaster Spares Ltd | [SRS-2026-112](keane-keith-pack/clients/larkhall/bills/southbank_roaster_spares_SRS-2026-112.pdf) | 2026-11-21 | 2026-11-28 | 2026-11-30 | +2 | GBP 168.00 | `lar-bank-202611-0072` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 72) |
+| Stockwell Arches Ltd | [SA-RENT-202609](keane-keith-pack/clients/larkhall/bills/stockwell_arches_SA-RENT-202609.pdf) | 2026-09-01 | 2026-09-01 | 2026-09-01 | 0 | GBP 2,200.00 | `lar-bank-202609-0009` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 9) |
+| Stockwell Arches Ltd | [SA-RENT-202610](keane-keith-pack/clients/larkhall/bills/stockwell_arches_SA-RENT-202610.pdf) | 2026-10-01 | 2026-10-01 | 2026-10-01 | 0 | GBP 2,200.00 | `lar-bank-202610-0003` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 3) |
+| Stockwell Arches Ltd | [SA-MAINT-202610](keane-keith-pack/clients/larkhall/bills/stockwell_arches_SA-MAINT-202610.pdf) | 2026-10-19 | 2026-10-30 | 2026-10-30 | 0 | GBP 180.00 | `lar-bank-202610-0063` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 63) |
+| Stockwell Arches Ltd | [SA-RENT-202611](keane-keith-pack/clients/larkhall/bills/stockwell_arches_SA-RENT-202611.pdf) | 2026-11-01 | 2026-11-02 | 2026-11-02 | 0 | GBP 2,200.00 | `lar-bank-202611-0006` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 6) |
+| Volt & Co | [VC-2026-06](keane-keith-pack/worked-examples/larkhall/bills/volt_and_co_VC-2026-06.pdf) | 2026-06-22 | 2026-07-01 | 2026-07-01 | 0 | GBP 372.00 | `lar-bank-202607-0004` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 4) |
+| Volt & Co | [VC-2026-07](keane-keith-pack/worked-examples/larkhall/bills/volt_and_co_VC-2026-07.pdf) | 2026-07-22 | 2026-08-03 | 2026-08-03 | 0 | GBP 372.00 | `lar-bank-202608-0005` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 5) |
+| Volt & Co | [VC-2026-08](keane-keith-pack/worked-examples/larkhall/bills/volt_and_co_VC-2026-08.pdf) | 2026-08-22 | 2026-09-01 | 2026-09-01 | 0 | GBP 372.00 | `lar-bank-202609-0004` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 4) |
+| Volt & Co | [VC-2026-09](keane-keith-pack/clients/larkhall/bills/volt_and_co_VC-2026-09.pdf) | 2026-09-23 | 2026-10-01 | 2026-10-01 | 0 | GBP 402.00 | `lar-bank-202610-0002` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 2) |
+| Volt & Co | [VC-2026-10](keane-keith-pack/clients/larkhall/bills/volt_and_co_VC-2026-10.pdf) | 2026-10-23 | 2026-11-02 | 2026-11-02 | 0 | GBP 438.00 | `lar-bank-202611-0005` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 5) |
+
+</details>
+
+Run `python -c 'from pprint import pprint; from src.forecast import supplier_payment_timing; pprint(supplier_payment_timing())'` to regenerate the results.
+
 ## Reproduce
 
 ```sh

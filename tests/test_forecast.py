@@ -1,10 +1,12 @@
 import json
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
-from src import _tmp_data, backtest, forecast, plots
+from src import _supplier_payments, _tmp_data, backtest, forecast, plots
 
 
 def transactions(*rows):
@@ -447,6 +449,48 @@ def test_idle_cash_uses_worst_complete_30_day_net_outflow(monkeypatch, config):
     assert result["buffer_rule"] == "rolling_30d_max_outflow"
     assert result["edge"]["stats"]["buffer_window_start"] == "2026-01-04"
     assert result["edge"]["stats"]["buffer_window_end"] == "2026-02-02"
+
+
+def test_supplier_payment_timing_matches_each_eligible_debit_once(monkeypatch):
+    invoices = [
+        _supplier_payments.SupplierInvoice(
+            invoice_id, "Supplier Ltd", date(2026, 1, day), date(2026, 1, due),
+            Decimal(amount), "GBP", f"{invoice_id}.pdf",
+        )
+        for invoice_id, day, due, amount in [
+            ("A", 5, 15, "100.00"), ("B", 6, 10, "100.00"),
+            ("C", 7, 18, "100.00"), ("D", 8, 20, "75.00"), ("E", 9, 20, "50.00"),
+        ]
+    ]
+    frame = transactions(
+        ("2026-01-13", -100, "supplier ltd"),
+        ("2026-01-08", -100, "  SUPPLIER   LTD "),
+        ("2026-01-08", -100, "other supplier"),
+        ("2026-01-09", -100.01, "supplier ltd"),
+        ("2026-01-08", 100, "supplier ltd"),
+        ("2026-01-02", -75, "supplier ltd"),
+    ).assign(source_file="bank.csv", source_row=lambda frame: frame.index + 2)
+    monkeypatch.setattr(forecast, "load_supplier_invoices", lambda _: list(reversed(invoices)))
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+
+    supplier, = forecast.supplier_payment_timing()["suppliers"]
+
+    assert supplier["matched_count"] == 2
+    assert supplier["average_days_from_due"] == -2
+    assert [
+        (m["invoice_id"], m["bank_line_id"], m["invoice_source_file"], m["bank_source_file"],
+         m["bank_source_row"], m["invoice_date"], m["due_date"], m["payment_date"],
+         m["days_from_due"], m["amount"])
+        for m in supplier["matches"]
+    ] == [
+        ("A", "1", "A.pdf", "bank.csv", 3, "2026-01-05", "2026-01-15", "2026-01-08", -7, 100),
+        ("B", "0", "B.pdf", "bank.csv", 2, "2026-01-06", "2026-01-10", "2026-01-13", 3, 100),
+    ]
+    assert [(m["invoice_id"], m["reason"]) for m in supplier["unmatched_invoices"]] == [
+        ("C", "All eligible debits already matched to earlier invoices"),
+        ("D", "Same-supplier exact debits precede the invoice date"),
+        ("E", "No same-supplier debit in the same currency for the exact amount"),
+    ]
 
 
 def test_flow_hits_match_counterparty_and_sign_and_never_reuse_actual():
