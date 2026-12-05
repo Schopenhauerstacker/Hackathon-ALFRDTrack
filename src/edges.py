@@ -594,7 +594,7 @@ def _calibrate(frame, config):
     cutoff = frame["date"].min() + (cfg["train_days"] - 1) * DAY
     last_date = frame["date"].max()
     seen = set()
-    while cutoff + cfg["test_days"] * DAY <= last_date:
+    while cutoff < last_date:
         train = frame.loc[frame["date"].le(cutoff)]
         for edge in _detect(train, config, {}):
             if edge["edge_id"] in seen:

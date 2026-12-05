@@ -84,6 +84,13 @@ def test_walk_forward_probability_counts_only_later_confirmations(dataset):
     assert edge["probability"] == 0.5
 
 
+def test_walk_forward_counts_reversal_in_a_short_final_fold(dataset):
+    dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120), (26, -100)]),
+            overrides={"backtest": {"train_days": 22, "test_days": 14, "step_days": 14}})
+    config = yaml.safe_load(edges.CONFIG_PATH.read_text())
+    assert edges._calibrate(edges.load_transactions(), config).get("price_increase") == (0, 1)
+
+
 def test_slow_client_drift_uses_cusum_not_early_receipts(dataset):
     dataset(("late", [(day, 100) for day in (0, 7, 14, 21, 29, 37, 45)]),
             ("early", [(day, 100) for day in (0, 7, 14, 21, 27, 33, 39)]))
