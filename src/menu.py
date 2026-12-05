@@ -1,17 +1,62 @@
 """Decision-tree navigator — the live-demo interface.
 
-A stack of menu nodes. Numbers descend, `b`/`back` pops, `q` quits.
-Anything that isn't a menu key falls through to Agent.handle, so free
-text (and the devin -p intent path) works at every level.
-
-Each menu is rebuilt on entry, so data shown is always current.
+A stack of menu nodes. With questionary installed, arrow keys drive it
+(pointer ❯, Enter to descend, Esc/Back choice to pop). Without it, the
+numbered fallback reads keystrokes the same way. Anything that isn't a
+menu key falls through to Agent.handle, so free text (and the devin -p
+intent path) works at every level.
 """
 from __future__ import annotations
+
+import os
 
 import yaml
 
 from src import export, render, tools
-from src.agent import Agent
+from src.agent import Agent, _open_file
+
+try:
+    import questionary
+    from questionary import Choice, Separator
+    HAVE_Q = True
+except ImportError:
+    HAVE_Q = False
+
+# escape hatch: STANDIN_NO_ARROWS=1 forces the numbered-key mode
+if os.environ.get("STANDIN_NO_ARROWS") == "1":
+    HAVE_Q = False
+
+_BACK, _QUIT, _TYPED, _POP = "__back__", "__quit__", "__typed__", "__pop__"
+
+
+def _prompt(msg: str, default: str = "") -> str:
+    if HAVE_Q:
+        return (questionary.text(msg, default=default).ask() or "").strip()
+    return input(msg).strip()
+
+
+def _confirm(msg: str) -> bool:
+    if HAVE_Q:
+        return bool(questionary.confirm(msg, default=True).ask())
+    return input(msg + " [Y/n] ").strip().lower() not in ("n", "no")
+
+
+def _progress(steps: list[tuple[str, object]]) -> list:
+    """Run (label, fn) steps under a generation bar. Returns results."""
+    results = []
+    try:
+        from tqdm import tqdm
+        with tqdm(total=len(steps), ncols=74,
+                  bar_format="  {desc:<38}{bar} {percentage:3.0f}%") as bar:
+            for label, fn in steps:
+                bar.set_description_str(f"  {label}")
+                results.append(fn())
+                bar.update(1)
+    except ImportError:
+        for label, fn in steps:
+            print(f"  … {label}")
+            results.append(fn())
+    return results
 
 
 def _cfg() -> dict:
@@ -30,30 +75,79 @@ class Navigator:
         print(self.agent.open_briefing())
         while self.stack:
             node = self.stack[-1]
-            print(node["render"]())
-            try:
-                text = input(render.cyan(f"\n{node['crumb']} ▸ ")).strip()
-            except (EOFError, KeyboardInterrupt):
-                print()
-                break
-            if not text:
-                continue
-            low = text.lower()
-            if low in ("q", "quit", "exit"):
-                break
-            if low in ("b", "back"):
-                self.stack.pop()
-                continue
-            choice = self._match(node, low)
-            if choice is None:
-                # not a menu key -> hand to the agent (LLM / keywords)
-                out = self.agent.handle(text)
-                if out == "__quit__":
+            node["refresh"]()
+            if HAVE_Q:
+                if not self._turn_arrows(node):
                     break
-                print(out)
-                continue
-            result = choice["fn"]()
-            self._apply(result)
+            else:
+                if not self._turn_keys(node):
+                    break
+
+    def _turn_arrows(self, node: dict) -> bool:
+        print(render.LINE)
+        print(f"  {render.bold(node['title'])}")
+        hdr = node["header_text"]()
+        if hdr:
+            print(hdr)
+        choices = [Choice(title=o["label"], value=o) for o in node["_opts"]]
+        choices += [Separator(),
+                    Choice("⌨  type a message instead", _TYPED)]
+        if len(self.stack) > 1:
+            choices.append(Choice("↩  back", _BACK))
+        choices.append(Choice("✖  quit", _QUIT))
+        sel = questionary.select(
+            node["crumb"], choices=choices, qmark="▸", pointer="❯",
+            instruction="(↑↓ move, Enter select)").ask()
+        if sel is None or sel == _QUIT:
+            return False
+        if sel == _BACK:
+            self.stack.pop()
+            return True
+        if sel == _TYPED:
+            return self._typed(node)
+        self._apply(sel["fn"]())
+        return True
+
+    def _turn_keys(self, node: dict) -> bool:
+        print(node["render"]())
+        try:
+            text = input(render.cyan(f"\n{node['crumb']} ▸ ")).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
+        if not text:
+            return True
+        low = text.lower()
+        if low in ("q", "quit", "exit"):
+            return False
+        if low in ("b", "back"):
+            self.stack.pop()
+            return True
+        choice = self._match(node, low)
+        if choice is not None:
+            self._apply(choice["fn"]())
+            return True
+        out = self.agent.handle(text)
+        if out == "__quit__":
+            return False
+        print(out)
+        return True
+
+    def _typed(self, node: dict) -> bool:
+        text = _prompt(f"{node['crumb']} ▸ ")
+        low = text.lower()
+        if not text:
+            return True
+        if low in ("q", "quit", "exit"):
+            return False
+        if low in ("b", "back"):
+            self.stack.pop()
+            return True
+        out = self.agent.handle(text)
+        if out == "__quit__":
+            return False
+        print(out)
+        return True
 
     def _match(self, node: dict, low: str) -> dict | None:
         for i, opt in enumerate(node["_opts"], 1):
@@ -62,7 +156,9 @@ class Navigator:
         return None
 
     def _apply(self, result) -> None:
-        if isinstance(result, dict):          # submenu -> descend
+        if result == _POP:
+            self.stack.pop()
+        elif isinstance(result, dict):        # submenu -> descend
             self._push(result)
         elif isinstance(result, str) and result:   # text -> print
             print(result)
@@ -76,16 +172,22 @@ class Navigator:
     @staticmethod
     def _menu(key: str, title: str, options, header="") -> dict:
         """options: list of (label, fn) or a callable returning one — callables
-        re-evaluate on every render so lists stay fresh."""
-        node: dict = {"key": key, "_opts": []}
+        re-evaluate on every refresh so lists stay fresh."""
+        node: dict = {"key": key, "title": title, "_opts": []}
 
-        def _render() -> str:
+        def refresh():
             src = options() if callable(options) else options
             node["_opts"] = [
                 {"key": str(i), "label": label, "fn": fn}
                 for i, (label, fn) in enumerate(src, 1)]
+
+        def header_text() -> str:
+            return header() if callable(header) else header
+
+        def _render() -> str:
+            refresh()
             out = [render.LINE, f"  {render.bold(title)}", render.LINE]
-            h = header() if callable(header) else header
+            h = header_text()
             if h:
                 out.append(h)
             for i, o in enumerate(node["_opts"], 1):
@@ -93,10 +195,8 @@ class Navigator:
             out.append(render.dim("  b back · q quit · or type anything"))
             return "\n".join(out)
 
-        node["render"] = _render
-        node["_opts"] = [{"key": str(i), "label": l, "fn": f}
-                         for i, (l, f) in enumerate(
-                             options() if callable(options) else options, 1)]
+        node.update(refresh=refresh, header_text=header_text, render=_render)
+        refresh()
         return node
 
     # ------------------------------------------------------------- root
@@ -117,7 +217,7 @@ class Navigator:
              lambda: self._models_menu()),
             ("forecast  — forecast, simulate, backtest",
              lambda: self._forecast_menu()),
-            ("generate  — drafts, CSVs, charts, PDF pack",
+            ("generate  — drafts, CSVs, charts, PDF pack, downloads",
              lambda: self._generate_menu()),
         ], header=header)
 
@@ -159,16 +259,18 @@ class Navigator:
 
     def _decide_menu(self, edge_id: str) -> dict:
         def confirm():
-            reason = input(render.cyan("  reason (optional): ")).strip()
+            reason = _prompt("  reason (optional): ")
             self.agent.current = next(
                 e for e in tools.get_edges() if e["edge_id"] == edge_id)
-            return self.agent.verdict(True, reason)
+            print(self.agent.verdict(True, reason))
+            return _POP
 
         def dismiss():
-            reason = input(render.cyan("  why is it not an issue? ")).strip()
+            reason = _prompt("  why is it not an issue? ")
             self.agent.current = next(
                 e for e in tools.get_edges() if e["edge_id"] == edge_id)
-            return self.agent.verdict(False, reason)
+            print(self.agent.verdict(False, reason))
+            return _POP
 
         return self._menu("decide", "Verdict?", [
             ("confirm  — it's real", confirm),
@@ -179,7 +281,13 @@ class Navigator:
         def go(tone):
             self.agent.current = next(
                 e for e in tools.get_edges() if e["edge_id"] == edge_id)
-            return self.agent.draft(tone)
+            print(_progress([(f"drafting {tone}", 
+                              lambda: None),
+                             ("writing file",
+                              lambda: self.agent.draft(tone))])[1])
+            if _confirm("open drafts folder?"):
+                _open_file(os.path.abspath(export.DRAFTS))
+            return _POP
         return self._menu("draft", "Draft channel?", [
             ("whatsapp  — phone-frame preview + .md file", lambda: go("whatsapp")),
             ("email     — .eml file + body preview", lambda: go("email")),
@@ -187,7 +295,7 @@ class Navigator:
 
     def _simulate_menu(self, counterparty: str) -> dict:
         def delay():
-            days = input(render.cyan("  delay how many days? ")).strip()
+            days = _prompt("  delay how many days? ", "21")
             return self.agent.simulate(
                 [{"delay": {"counterparty": counterparty,
                             "days": int(days or 0)}}])
@@ -197,7 +305,7 @@ class Navigator:
                 [{"remove": {"counterparty": counterparty}}])
 
         def one_off():
-            raw = input(render.cyan("  YYYY-MM-DD amount: ")).strip().split()
+            raw = _prompt("  YYYY-MM-DD amount: ").split()
             return self.agent.simulate(
                 [{"one_off": {"date": raw[0], "amount": float(raw[1])}}])
 
@@ -303,8 +411,8 @@ class Navigator:
         return "\n".join(lines)
 
     def _tune(self) -> str:
-        key = input(render.cyan("  threshold to change (e.g. ask_confidence_min): ")).strip()
-        val = input(render.cyan("  new value: ")).strip()
+        key = _prompt("  threshold to change (e.g. ask_confidence_min): ")
+        val = _prompt("  new value: ")
         try:
             num = float(val)
             val = int(num) if num == int(num) else num
@@ -347,7 +455,7 @@ class Navigator:
         ])
 
     def _do_forecast(self) -> str:
-        days = input(render.cyan("  horizon days [60]: ")).strip() or "60"
+        days = _prompt("  horizon days [60]: ", "60") or "60"
         fc = tools.forecast_balance(days=int(days))
         return (render.sparkline(list(fc["balance"]), f"{days}d balance £")
                 + "\n" + render.dim(
@@ -357,24 +465,75 @@ class Navigator:
     # ------------------------------------------------------------- generate
 
     def _generate_menu(self) -> dict:
-        return self._menu("generate", "Generate — what artifact?", [
-            ("draft       — client message for current edge",
+        return self._menu("generate", "Generate & download", [
+            ("draft for current edge — .md / .eml + preview",
              lambda: self._draft_menu(
                  self.agent.current["edge_id"] if self.agent.current
                  else tools.get_edges()[0]["edge_id"])),
-            ("csvs        — review queue + evidence packs",
-             lambda: self.agent.export_all()),
-            ("charts      — pattern PNG for every counterparty with an edge",
-             lambda: self._all_charts()),
-            ("pdf pack    — the manager's fileable report",
-             lambda: self.agent.pack()),
+            ("csvs — review queue + evidence packs",
+             lambda: self._download_csvs()),
+            ("charts — pattern PNG for every counterparty with an edge",
+             lambda: self._download_charts()),
+            ("pdf pack — build, open to review, approve for Fiona",
+             lambda: self._pack_review()),
+            ("download everything — all artifacts + open folder",
+             lambda: self._download_all()),
         ])
 
-    def _all_charts(self) -> str:
-        paths = []
-        for e in tools.get_edges():
-            try:
-                paths.append(tools.plot_pattern(e["counterparty"]))
-            except Exception:
-                pass
-        return render.green("  charts:\n    " + "\n    ".join(paths))
+    def _download_csvs(self):
+        def all_evidence():
+            for e in tools.get_edges():
+                info = tools.explain(e["edge_id"])
+                export.export_evidence(e, info["transactions"])
+            return len(tools.get_edges())
+        _progress([
+            ("review_queue.csv",
+             lambda: export.export_review_queue(tools.get_edges())),
+            ("evidence packs", all_evidence),
+            ("backtest_folds.csv",
+             lambda: export.export_backtest(tools.run_backtest())),
+        ])
+        print(render.green(f"  downloaded → {os.path.abspath(export.EXPORTS)}"))
+        if _confirm("open folder?"):
+            _open_file(os.path.abspath(export.EXPORTS))
+        return _POP
+
+    def _download_charts(self):
+        edges = tools.get_edges()
+        _progress([
+            (f"pattern — {e['counterparty'][:22]}",
+             (lambda e: lambda: tools.plot_pattern(e["counterparty"]))(e))
+            for e in edges
+        ] + [("backtest.png", tools.plot_backtest)])
+        print(render.green(f"  downloaded → {os.path.abspath(export.CHARTS)}"))
+        if _confirm("open folder?"):
+            _open_file(os.path.abspath(export.CHARTS))
+        return _POP
+
+    def _pack_review(self):
+        print(self.agent.pack())          # builds + opens the PDF
+        if _confirm("approved — mark it ready for Fiona? (nothing is sent)"):
+            export.log_approval("report.pdf")
+            print(render.green("  logged in exports/approvals.csv — "
+                               "still a draft until Fiona sends it"))
+        return _POP
+
+    def _download_all(self):
+        edges = tools.get_edges()
+        _progress([
+            ("review_queue.csv",
+             lambda: export.export_review_queue(edges)),
+            ("evidence packs", lambda: [
+                export.export_evidence(e, tools.explain(e["edge_id"])["transactions"])
+                for e in edges]),
+            ("backtest_folds.csv",
+             lambda: export.export_backtest(tools.run_backtest())),
+            ("pattern charts", lambda: [
+                tools.plot_pattern(e["counterparty"]) for e in edges]),
+            ("backtest.png", tools.plot_backtest),
+            ("report.pdf", lambda: self.agent.pack()),
+        ])
+        print(render.green(f"  downloaded → {os.path.abspath('outputs')}"))
+        if _confirm("open outputs folder?"):
+            _open_file(os.path.abspath("outputs"))
+        return _POP

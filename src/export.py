@@ -82,6 +82,19 @@ def export_backtest(result: dict) -> str:
     return path
 
 
+def log_approval(item: str) -> str:
+    """Record a human approval. Never sends anything."""
+    from datetime import datetime
+    path = os.path.join(EXPORTS, "approvals.csv")
+    new = not os.path.exists(path)
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["item", "approved_at", "sent"])
+        w.writerow([item, datetime.now().isoformat(timespec="seconds"), "no"])
+    return path
+
+
 def copy_chart(src_path: str) -> str:
     """Plots already write into outputs/charts; return the path unchanged so
     callers have one function to hand to the UI."""
