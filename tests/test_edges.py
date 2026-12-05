@@ -216,6 +216,14 @@ def test_pattern_follow_up_keeps_a_persistent_earlier_schedule(dataset):
     assert edge["stats"]["follow_up_ids"] == ["tx6", "tx7"]
 
 
+def test_on_schedule_follow_up_recovers_after_a_missed_slot(dataset):
+    dataset(("supplier", [(day, -100) for day in (0, 7, 14, 21, 31, 38, 49, 56)]),
+            overrides={"backtest": {"train_days": 39, "test_days": 14, "step_days": 14}})
+    assert not _of_type("pattern_break")
+    config = yaml.safe_load(edges.CONFIG_PATH.read_text())
+    assert edges._calibrate(edges.load_transactions(), config)["pattern_break"] == (0, 1)
+
+
 def test_pattern_rearms_after_temporary_change_and_reports_later_retirement(dataset):
     amounts = [100, 100, 100, 100, 120, 120, 100, 100, 150, 150, 150, 150]
     dataset(("payer", [(i * 7, amount) for i, amount in enumerate(amounts)]))

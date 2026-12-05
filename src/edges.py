@@ -367,9 +367,13 @@ def _follow_up(edge, daily, limit, watch_z, drift_z, after=None):
         dates = daily.index[(daily.index > pd.Timestamp(stats["observed_through"])) &
                             (daily.index <= future.index[-1])]
         timing = {}
+        schedule = (stats["median_interval"], stats["usual_day_of_month"],
+                    stats["monthly_schedule"], stats["interval_override"])
         for date in dates:
-            expected = _expected_date(expected, stats["median_interval"], stats["usual_day_of_month"],
-                                      stats["monthly_schedule"], stats["interval_override"])
+            expected = _expected_date(expected, *schedule)
+            next_expected = _expected_date(expected, *schedule)
+            while date >= next_expected:
+                expected, next_expected = next_expected, _expected_date(next_expected, *schedule)
             if date > cutoff:
                 timing[date] = (date - expected) / DAY / stats["sigma_eff_days"]
         confirmed = pd.Series(timing).reindex(future.index) * np.sign(stats["trigger_z"]) > watch_z
