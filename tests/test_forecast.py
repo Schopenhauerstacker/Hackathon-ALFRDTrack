@@ -295,6 +295,23 @@ def test_idle_cash_ladder_on_flat_balance(monkeypatch, config, balance, investab
     assert edge["source_tx_ids"] == []
 
 
+@pytest.mark.parametrize(("current_balance", "investable"), [(600, 100), (400, 0)])
+def test_idle_cash_does_not_invest_tomorrows_receipts(monkeypatch, config, current_balance, investable):
+    frame = transactions(
+        ("2026-01-01", 1_000, "receipts"), ("2026-01-08", 1_000, "receipts"),
+        ("2026-01-15", 1_000, "receipts"), ("2026-01-21", 0, "balance marker"),
+    ).assign(balance=[None, None, None, current_balance])
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+    config["forecast"]["buffer"] = 500
+
+    result = forecast.cash_optimization()
+
+    assert result["buffer"] == 500
+    assert [rung["min_balance"] for rung in result["ladder"]] == [current_balance + 1_000] * 3
+    assert [rung["amount"] for rung in result["ladder"]] == [investable, 0, 0]
+    assert result["total_investable"] == investable
+
+
 def test_idle_cash_uses_fallback_buffer_and_ladders_different_amounts(monkeypatch, config):
     frame = transactions(
         ("2026-01-01", -100, "regular outflow"), ("2026-01-11", -100, "regular outflow"),

@@ -230,7 +230,8 @@ def cash_optimization() -> dict:
     settings = config["cash_optimization"]
     rate, k = float(settings["rate"]), float(settings["k"])
     horizons = sorted(settings.get("horizons", (7, 30, 90)), reverse=True)
-    forecast, patterns, flows = _forecast_projection(transactions, config, None, horizons[0], None)
+    current_balance = float(_daily_balances(transactions, config["forecast"]["start_balance"]).iloc[-1])
+    forecast, patterns, flows = _forecast_projection(transactions, config, current_balance, horizons[0], None)
     mae_7d, fold_minima = _cash_backtest(transactions, config)
     if mae_7d is None:
         buffer, buffer_rule = _existing_buffer(transactions, config)
@@ -244,7 +245,7 @@ def cash_optimization() -> dict:
         minimum = forecast.loc[forecast["balance"].iloc[:horizon].idxmin()]
         min_balance, min_date = float(minimum["balance"]), minimum["date"]
         low_dates.append(min_date)
-        investable = max(0.0, min_balance - buffer)
+        investable = max(0.0, min(current_balance, min_balance) - buffer)
         amount = investable - total_investable
         total_investable = investable
         annualized_gain = amount * rate
