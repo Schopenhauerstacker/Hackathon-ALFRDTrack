@@ -31,6 +31,23 @@ def ask_band() -> tuple[float, float]:
     return a["ask_confidence_min"], a["ask_confidence_max"]
 
 
+def launch_client_site() -> bool:
+    """Launch the client-facing Streamlit site (action_center.py)."""
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "streamlit", "run", "action_center.py",
+             "--server.headless", "true"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return False
+    import threading
+    import webbrowser
+    threading.Timer(1.5, lambda: webbrowser.open(
+        "http://localhost:8501")).start()
+    print(f"  streamlit pid {proc.pid}")
+    return True
+
+
 def _open_file(path: str) -> None:
     """Pop the file in the OS-native viewer. Best-effort, never fatal."""
     try:
@@ -241,7 +258,16 @@ class Agent:
             return self.verdict(False, t[7:].strip())
         if low.startswith("draft"):
             return self.draft("email" if "email" in low else "whatsapp")
-        if low == "client":
+        if low.startswith("client"):
+            if "site" in low or "web" in low:
+                return ("  client site → http://localhost:8501"
+                        if launch_client_site()
+                        else "  streamlit not installed — "
+                             "pip install streamlit")
+            if "pdf" in low or "pack" in low:
+                path = export.build_client_pack()
+                _open_file(path)
+                return render.green(f"  client pack → {path}")
             return self.client_view()
         if low.startswith("forecast"):
             m = re.search(r"\d+", t)

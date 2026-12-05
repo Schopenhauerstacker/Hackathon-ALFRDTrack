@@ -171,3 +171,49 @@ def build_report(briefing: dict, edges: list[dict],
             ax.axis("off")
         pdf.savefig(fig); plt.close(fig)
     return path
+
+
+def build_client_pack() -> str:
+    """Compile pending client drafts into outputs/client_drafts.pdf —
+    the pages Fiona reviews before anything reaches Maya."""
+    import glob
+    import textwrap
+    from datetime import datetime
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+
+    drafts = sorted(glob.glob(os.path.join(DRAFTS, "*")),
+                    key=os.path.getmtime)
+    path = os.path.join("outputs", "client_drafts.pdf")
+    with PdfPages(path) as pdf:
+        fig = plt.figure(figsize=(8.27, 11.69))
+        fig.text(0.1, 0.9, "Client drafts — awaiting approval",
+                 fontsize=20, weight="bold")
+        fig.text(0.1, 0.86, f"Maya — Larkhall Coffee Roasters · "
+                 f"{len(drafts)} drafts · nothing is sent",
+                 fontsize=12)
+        fig.text(0.1, 0.82, datetime.now().strftime("%d %b %Y %H:%M"),
+                 fontsize=10)
+        pdf.savefig(fig); plt.close(fig)
+
+        for i, draft in enumerate(drafts, 1):
+            body = open(draft, encoding="utf-8").read()
+            if draft.endswith(".md"):
+                body = "\n".join(
+                    l for l in body.splitlines()
+                    if not l.startswith(("<!--", "**To:**"))).strip()
+            fig = plt.figure(figsize=(8.27, 11.69))
+            fig.text(0.1, 0.94, f"Draft {i} — {os.path.basename(draft)}",
+                     fontsize=13, weight="bold")
+            fig.text(0.1, 0.91, "status: AWAITING APPROVAL",
+                     fontsize=9, color="#b45309")
+            wrapped = "\n".join(
+                textwrap.fill(l, 95) if l.strip() else ""
+                for l in body.splitlines())
+            fig.text(0.1, 0.86, wrapped, fontsize=9, family="monospace",
+                     va="top")
+            pdf.savefig(fig); plt.close(fig)
+    return path

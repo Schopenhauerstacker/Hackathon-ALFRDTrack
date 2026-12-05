@@ -483,6 +483,10 @@ class Navigator:
              lambda: self._download_charts()),
             ("pdf pack — build, open to review, approve for Fiona",
              lambda: self._pack_review()),
+            ("client pack — pending drafts compiled to PDF for Maya",
+             lambda: self._client_pack()),
+            ("client site — open the client-facing page (streamlit)",
+             lambda: self.agent.handle("client site")),
             ("download everything — all artifacts + open folder",
              lambda: self._download_all()),
         ])
@@ -522,6 +526,17 @@ class Navigator:
         print(self.agent.pack())          # builds + opens the PDF
         if _confirm("approved — mark it ready for Fiona? (nothing is sent)"):
             export.log_approval("report.pdf")
+            print(render.green("  logged in exports/approvals.csv — "
+                               "still a draft until Fiona sends it"))
+        return _POP
+
+    def _client_pack(self):
+        path = _progress([("client_drafts.pdf",
+                           export.build_client_pack)])[0]
+        print(render.green(f"  client pack → {path}"))
+        _open_file(path)
+        if _confirm("approved — mark it ready for Maya? (nothing is sent)"):
+            export.log_approval("client_drafts.pdf")
             print(render.green("  logged in exports/approvals.csv — "
                                "still a draft until Fiona sends it"))
         return _POP

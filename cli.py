@@ -20,7 +20,7 @@ import sys
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 from src import export, render
-from src.agent import Agent
+from src.agent import Agent, launch_client_site
 from src.llm import DevinCLI
 
 BANNER = render.logo()
@@ -35,6 +35,11 @@ def manager_session() -> None:
     Navigator(agent).run()
     print(render.dim("session closed — drafts in outputs/drafts/, "
                      "csvs in outputs/exports/"))
+
+
+def client_site() -> bool:
+    """Launch the client-facing Streamlit site (action_center.py)."""
+    return launch_client_site()
 
 
 def client_view() -> None:
@@ -74,6 +79,10 @@ def main() -> None:
             pass
     mode = sys.argv[1] if len(sys.argv) > 1 else "manager"
     if mode == "client":
+        if not client_site():
+            print("  streamlit not installed — showing draft view instead")
+            client_view()
+    elif mode == "drafts":
         client_view()
     elif mode == "web":
         import web
