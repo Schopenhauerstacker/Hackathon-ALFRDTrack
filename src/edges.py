@@ -148,11 +148,9 @@ def _matched_invoices(group, invoices):
     return [(row, invoices[row.tx_id]) for row in group.itertuples(index=False) if row.tx_id in invoices]
 
 
-def _verified_price(cp, group, profile, invoices):
-    matches = _matched_invoices(group, invoices)
-    if len(matches) < 2 or matches[-1][0].date != group["date"].max() or profile is None:
-        return None
-    (previous, baseline), (latest, current) = matches[-2:]
+def _verified_price(cp, profile, previous_match, latest_match):
+    previous, baseline = previous_match
+    latest, current = latest_match
     delta = current["usd_per_kg"] - baseline["usd_per_kg"]
     if delta <= 0:
         return None
@@ -570,8 +568,9 @@ def _detect(frame, config, intervals):
             price_cfg = detectors["price_increase"]
             price = _price_increase(cp, date, daily.iloc[-1], profiles[date], price_cfg)
             invoices = price_cfg.get("verified_invoices", {}).get(cp, {})
-            if invoices and group["tx_id"].isin(invoices).any():
-                verified_price = _verified_price(cp, group, profiles[date], invoices)
+            matches = _matched_invoices(group, invoices) if invoices else []
+            if profiles[date] is not None and len(matches) >= 2 and matches[-1][0].date == date:
+                verified_price = _verified_price(cp, profiles[date], *matches[-2:])
                 if (verified_price is None and price is not None and pattern is not None
                         and _same_change(pattern, price)):
                     pattern = None

@@ -93,6 +93,17 @@ def test_walk_forward_counts_reversal_in_a_short_final_fold(dataset):
     assert edges._calibrate(edges.load_transactions(), config).get("price_increase") == (0, 1)
 
 
+def test_larkhall_calibrates_cash_spend_when_only_one_invoice_is_observed():
+    frame = load_transactions()
+    config = yaml.safe_load(edges.CONFIG_PATH.read_text())
+    cutoff = pd.Timestamp("2026-11-01")
+    alert, = [edge for edge in edges._detect(frame.loc[frame["date"] <= cutoff], config, {})
+              if edge["counterparty"] == "altiplano coffee traders" and edge["type"] == "price_increase"]
+    assert "unit_price_usd" not in alert["stats"]
+    assert "lar-bank-202610-0035" in alert["source_tx_ids"]
+    assert edges._calibrate(frame, config)["price_increase"] == (4, 5)
+
+
 def test_slow_client_drift_uses_cusum_not_early_receipts(dataset):
     dataset(("late", [(day, 100) for day in (0, 7, 14, 21, 29, 37, 45)]),
             ("early", [(day, 100) for day in (0, 7, 14, 21, 27, 33, 39)]))
