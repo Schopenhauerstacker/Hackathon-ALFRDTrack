@@ -47,6 +47,36 @@ def test_loader_filters_and_preserves_references(tmp_path, monkeypatch):
     assert pd.isna(row["balance"])
 
 
+def test_invoice_suffixes_do_not_split_counterparty_history(tmp_path, monkeypatch, config):
+    dataset = tmp_path / _tmp_data.BANK_LINES
+    dataset.parent.mkdir(parents=True)
+    names = [
+        "Bramble & Bean Coffee Lcr-1122", "Bramble & Bean Coffee Lcr-1137",
+        "Bramble & Bean Coffee Lcr-1151", "Southbank Roaster Spar Srs-2026-06",
+        "Southbank Roaster Spar Srs-2026-091", "Merton Hygiene Supplie Mhs-2026-06",
+        "Merton Hygiene Supplie Mhs-2026-101", "Studio 54",
+    ]
+    rows = [
+        dict(
+            id=str(i), client="larkhall", date=date.date().isoformat(), amount=100,
+            counterparty=name, description=name.upper(), source={"file": "bank.csv", "row": i},
+        )
+        for i, (date, name) in enumerate(zip(pd.date_range("2026-01-01", periods=len(names), freq="7D"), names))
+    ]
+    dataset.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    monkeypatch.setattr(_tmp_data, "ROOT", tmp_path)
+
+    frame = _tmp_data.load_transactions()
+
+    assert frame["counterparty"].tolist() == [
+        *(["bramble & bean coffee"] * 3), *(["southbank roaster spar"] * 2),
+        *(["merton hygiene supplie"] * 2), "studio 54",
+    ]
+    assert frame["description"].tolist() == [name.upper() for name in names]
+    patterns = forecast._fit_patterns(forecast._prepare(frame), config)
+    assert [(p.counterparty, p.interval_days) for p in patterns] == [("bramble & bean coffee", 7)]
+
+
 def test_delay_moves_the_minimum_and_other_scenarios_work(monkeypatch, config):
     frame = transactions(("2026-01-01", -10, "rent"), ("2026-01-05", -10, "rent"), ("2026-01-09", -10, "rent"))
     monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
