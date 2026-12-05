@@ -116,11 +116,15 @@ frequency z-scores; merging the evidence does not add a second stake.
 
 | Detector | Confirmed / evaluated |
 | --- | ---: |
-| Price increase (bank outflow proxy) | 3 / 4 |
+| Price increase (bank outflow proxy) | 4 / 5 |
 | Verified unit-price increase | 0 / 0 |
 | Client drift | 3 / 4 |
 | Pattern break | 7 / 14 |
 | Duplicate, combined drift, cash-chain risk | 0 / 0 each |
+
+The 1 November training fold retains Altiplano's bank-spend signal: only
+one matched invoice was available by that cutoff, so the fold could not
+compare unit rates. This restores Dashline's bank-spend probability to 80%.
 
 **Ranked stake: £8,662.70 across eight edges.** The one unranked edge adds
 £2,591.89 of separately disclosed stake, for **£11,254.59** including it.
@@ -150,7 +154,7 @@ client_drift | pilgrim coffee house | EV £1,222.01 | stake £1,629.35 | p=0.75
   The receipt on 2026-09-18 arrived 24 days after the baseline schedule.
   The late-payment CUSUM reached 7.10; the typical receipt is £1629.35.
   Source IDs: lar-bank-202606-0037, lar-bank-202607-0003, lar-bank-202607-0043, lar-bank-202607-0062, lar-bank-202608-0041, lar-bank-202609-0002, lar-bank-202609-0045, lar-bank-202610-0009, lar-bank-202610-0056
-price_increase | dashline couriers | EV £958.12 | stake £1,277.50 | p=0.75
+price_increase | dashline couriers | EV £1,022.00 | stake £1,277.50 | p=0.80
   Outflow on 2026-11-27 was £613.00, versus a median of £504.50.
   At the observed cadence, the 21.5% increase adds £1277.50 annually.
   The recurring payment pattern also retired.
