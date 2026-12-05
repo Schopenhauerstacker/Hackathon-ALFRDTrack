@@ -447,15 +447,15 @@ def _merge_evidence(primary, secondary):
         primary["stats"]["source_rows"] = list({row["tx_id"]: row for row in rows}.values())
 
 
-def _merge_altiplano_drift(edges):
-    verified_prices = {edge["stats"]["observed_through"]: edge for edge in edges
-                       if edge["type"] == "price_increase" and edge["counterparty"] == "altiplano coffee traders"
+def _merge_invoice_price_evidence(edges):
+    verified_prices = {(edge["counterparty"], edge["stats"]["observed_through"]): edge for edge in edges
+                       if edge["type"] == "price_increase"
                        and "unit_price_usd" in edge["stats"]}
     visible = []
     for edge in edges:
-        if (edge["type"] == "combined_drift" and edge["counterparty"] == "altiplano coffee traders"
-                and edge["stats"]["direction"] == "outflow"
-                and (primary := verified_prices.get(edge["stats"]["observed_through"])) is not None):
+        key = (edge["counterparty"], edge["stats"]["observed_through"])
+        if (edge["type"] == "combined_drift" and edge["stats"]["direction"] == "outflow"
+                and (primary := verified_prices.get(key)) is not None):
             _merge_evidence(primary, edge)
             primary["explanation_facts"].append(edge["explanation_facts"][0])
         else:
@@ -723,13 +723,19 @@ def _edge_lists(frame, feedback):
     edges = _detect(frame, config, feedback["intervals"])
     calibration = _calibrate(frame, config)
     exceptions = {(entry["counterparty"], entry["rule"]) for entry in feedback["exceptions"]}
-    visible = []
+    candidates = []
+    hidden_invoice_alerts = set()
     for edge in edges:
         verdict = feedback["verdicts"].get(edge["edge_id"], {}).get("verdict", "open")
         if verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
-            visible.append({**edge, "status": verdict})
+            candidates.append({**edge, "status": verdict})
+        elif _calibration_key(edge) == "verified_unit_price":
+            hidden_invoice_alerts.add(edge["edge_id"])
+            candidates.append(edge)
     ranked, insufficient = [], []
-    for edge in _merge_altiplano_drift(_merge_pattern_breaks(visible)):
+    for edge in _merge_invoice_price_evidence(_merge_pattern_breaks(candidates)):
+        if edge["edge_id"] in hidden_invoice_alerts:
+            continue
         hits, total = calibration.get(_calibration_key(edge), (0, 0))
         edge["stats"]["calibration"] = {"confirmed": hits, "evaluated": total}
         if total:
