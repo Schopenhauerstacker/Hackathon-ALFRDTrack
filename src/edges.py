@@ -157,6 +157,7 @@ def _client_drift(cp, daily, profiles, cfg):
             if profile is None:
                 continue
             expected = daily.index[i - 1]
+            signal_start = date
             ids, z_history = [], []
         expected = profile.expected_date(expected)
         delay = (date - expected) / DAY
@@ -171,7 +172,7 @@ def _client_drift(cp, daily, profiles, cfg):
                     f"The receipt on {date.date()} arrived {delay:g} days after the baseline schedule.",
                     f"The late-payment CUSUM reached {cusum:.2f}; the typical receipt is £{profile.median_amount:.2f}.",
                 ], delay_days=float(delay), cusum=float(cusum), z_history=z_history.copy(),
-                observed_through=date.date().isoformat(),
+                signal_start=signal_start.date().isoformat(), observed_through=date.date().isoformat(),
             )
     return result
 
@@ -227,7 +228,7 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
     def observe(date, z, tx_ids, driver, previous):
         nonlocal state, cusum, contributing
         missing = driver == "missing"
-        recent.append((float(z), missing))
+        recent.append((float(z), missing, date))
         ids.extend(tx_ids)
         cusum = max(0.0, cusum + abs(z) - cusum_cfg["cusum_delta"])
         if abs(z) > cusum_cfg["cusum_delta"]:
@@ -236,8 +237,8 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
             cusum = 0.0
             contributing = 0
 
-        deviations = sum(abs(value) > cfg["watch_z"] or absent for value, absent in recent)
-        sharp = any(abs(value) > cfg["sharp_break_z"] for value, _ in recent)
+        deviations = sum(abs(value) > cfg["watch_z"] or absent for value, absent, _ in recent)
+        sharp = any(abs(value) > cfg["sharp_break_z"] for value, _, _ in recent)
         if deviations > 1 and (sharp or deviations >= cfg["watch_deviations"]):
             state = "retired"
         elif contributing > 1 and cusum > cusum_cfg["cusum_threshold"]:
@@ -256,8 +257,10 @@ def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
                 evidence,
                 f"The pattern retired after {deviations} recent watch deviations with CUSUM {cusum:.2f}.",
                 f"The baseline was £{profile.median_amount:.2f} every {interval or profile.median_interval:g} days.",
-            ], pattern_state=state, z_history=[value for value, _ in recent],
-            cusum=float(cusum), missing_payments=sum(absent for _, absent in recent),
+            ], pattern_state=state, z_history=[value for value, _, _ in recent],
+            cusum=float(cusum), missing_payments=sum(absent for _, absent, _ in recent),
+            signal_start=next((when for value, absent, when in recent
+                               if absent or abs(value) > cusum_cfg["cusum_delta"]), date).date().isoformat(),
             observed_through=date.date().isoformat(), interval_override=interval,
             interval_anchor=previous.date().isoformat(), driver=driver, trigger_z=float(z),
         )
@@ -327,7 +330,7 @@ def _follow_up(edge, daily, limit, watch_z, drift_z, after=None):
             (future["amount"] - stats["median_amount"]) / stats["sigma_eff_amount"]
         )
         confirmed = z * np.sign(stats["trigger_z"]) > watch_z
-    return confirmed.tolist(), [tx_id for ids in future["ids"] for tx_id in ids]
+    return confirmed.tolist(), future
 
 
 def _screen_edges(edges, daily, config):
@@ -337,16 +340,35 @@ def _screen_edges(edges, daily, config):
         if edge["amount_at_stake"] < config["min_amount_at_stake"]:
             continue
         if edge["type"] in {"pattern_break", "client_drift"}:
-            continued, ids = _follow_up(edge, daily, monitor["watch_deviations"], monitor["watch_z"],
-                                        config["detectors"]["client_drift"]["follow_up_drift_z"])
+            continued, future = _follow_up(edge, daily, monitor["watch_deviations"], monitor["watch_z"],
+                                           config["detectors"]["client_drift"]["follow_up_drift_z"])
             if continued and not all(continued):
                 continue
             if continued:
+                ids = future["ids"].sum()
                 edge["stats"]["follow_up_ids"] = ids
+                edge["stats"]["follow_up_through"] = future.index[-1].date().isoformat()
                 edge["source_tx_ids"] = list(dict.fromkeys([*edge["source_tx_ids"], *ids]))
         eligible.append(edge)
 
     return eligible
+
+
+def _same_change(pattern, primary):
+    observed, trigger = pattern["stats"], primary["stats"]
+    if primary["type"] == "price_increase":
+        same_kind = observed["driver"] == "amount" and observed["trigger_z"] > 0
+    else:
+        same_kind = observed["driver"] == "missing" or (
+            observed["driver"] == "timing" and observed["trigger_z"] > 0
+        )
+    return same_kind and max(
+        observed.get("signal_start", observed["observed_through"]),
+        trigger.get("signal_start", trigger["observed_through"]),
+    ) <= min(
+        observed.get("follow_up_through", observed["observed_through"]),
+        trigger.get("follow_up_through", trigger["observed_through"]),
+    )
 
 
 def _merge_pattern_breaks(edges):
@@ -355,7 +377,7 @@ def _merge_pattern_breaks(edges):
     visible = []
     for edge in edges:
         primary = primaries.get((edge["counterparty"], edge["stats"]["direction"]))
-        if edge["type"] != "pattern_break" or primary is None:
+        if edge["type"] != "pattern_break" or primary is None or not _same_change(edge, primary):
             visible.append(edge)
             continue
         primary["stats"]["merged_pattern_break"] = edge["stats"]

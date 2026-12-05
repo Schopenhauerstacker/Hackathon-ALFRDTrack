@@ -150,6 +150,20 @@ def test_noise_screen_merges_pattern_and_price_alerts_and_applies_amount_floor(d
     assert {row["tx_id"] for row in edge["stats"]["source_rows"]} == set(edge["source_tx_ids"])
 
 
+@pytest.mark.parametrize(("kind", "driver", "z", "day"), [
+    ("client_drift", "amount", 4, "2026-09-18"),
+    ("client_drift", "timing", -4, "2026-09-18"),
+    ("price_increase", "amount", 4, "2026-07-29"),
+])
+def test_merge_preserves_different_signals_or_nonoverlapping_episodes(kind, driver, z, day):
+    pattern = {"counterparty": "supplier", "type": "pattern_break", "source_tx_ids": ["a"],
+               "stats": {"direction": "outflow", "driver": driver, "trigger_z": z,
+                         "signal_start": day, "observed_through": day}}
+    primary = {"counterparty": "supplier", "type": kind, "source_tx_ids": ["b"],
+               "explanation_facts": [], "stats": {"direction": "outflow", "observed_through": "2026-09-18"}}
+    assert edges._merge_pattern_breaks([pattern, primary]) == [pattern, primary]
+
+
 def test_noise_screen_drops_drift_when_next_intervals_recover(dataset):
     dataset(("client", [(day, 100) for day in (0, 7, 14, 21, 29, 37, 45, 52, 59)]))
     assert not _of_type("client_drift")
