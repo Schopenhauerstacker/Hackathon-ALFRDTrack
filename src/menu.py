@@ -436,7 +436,7 @@ class Navigator:
         return False
 
     def _rerun(self) -> str:
-        edges = tools.get_edges()
+        edges = tools.refresh_edges()
         return render.green(
             f"  detection re-ran: {len(edges)} edges, "
             f"{sum(e['expected_value'] for e in edges if e['status']=='open'):.2f} open EV")

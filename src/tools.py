@@ -50,12 +50,24 @@ def load_transactions():
 
 # ------------------------------------------------------------------- edges
 
-def get_edges() -> list[dict]:
-    return edges_mod.get_edges()
+_EDGES_CACHE: list[dict] | None = None
+
+
+def get_edges(force: bool = False) -> list[dict]:
+    """Cached — the real engine reruns detection+calibration each call,
+    which is far too slow to re-invoke on every menu render."""
+    global _EDGES_CACHE
+    if force or _EDGES_CACHE is None:
+        _EDGES_CACHE = edges_mod.get_edges()
+    return _EDGES_CACHE
+
+
+def refresh_edges() -> list[dict]:
+    return get_edges(force=True)
 
 
 def next_edge() -> dict | None:
-    open_edges = [e for e in edges_mod.get_edges() if e["status"] == "open"]
+    open_edges = [e for e in get_edges() if e["status"] == "open"]
     return open_edges[0] if open_edges else None
 
 
@@ -73,13 +85,16 @@ def explain(edge_id: str) -> dict:
 
 def apply_feedback(edge_id: str, verdict: str = None, reason: str = "",
                    exception: dict | None = None, **extra) -> dict:
+    global _EDGES_CACHE
     feedback = dict(extra)
     if verdict:
         feedback["verdict"] = verdict
         feedback["reason"] = reason
     if exception:
         feedback["exception"] = exception
-    return edges_mod.apply_feedback(edge_id, feedback)
+    result = edges_mod.apply_feedback(edge_id, feedback)
+    _EDGES_CACHE = None          # feedback changes the ranking
+    return result
 
 
 def _get(edge_id: str) -> dict:

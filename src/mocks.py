@@ -12,7 +12,9 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-FEEDBACK_PATH = os.path.join("data", "feedback.json")
+# mock feedback lives separately — the real engine owns data/feedback.json
+# and expects {"verdicts": {}, "exceptions": [], "intervals": {}}
+FEEDBACK_PATH = os.path.join("outputs", "mock_feedback.json")
 
 # ---------------------------------------------------------------- transactions
 

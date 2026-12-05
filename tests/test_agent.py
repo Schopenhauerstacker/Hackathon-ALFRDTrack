@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.agent import Agent  # noqa: E402
 from src.llm import DevinCLI  # noqa: E402
-from src import mocks  # noqa: E402
+from src import mocks, tools  # noqa: E402
 
 
 class _OfflineLLM(DevinCLI):
@@ -18,7 +18,15 @@ class _OfflineLLM(DevinCLI):
 
 
 def _agent() -> Agent:
+    # pin the tool layer to mocks: agent tests must be deterministic and
+    # fast regardless of whether Tasks A/B modules are present
+    tools.data_mod = tools.edges_mod = tools.forecast_mod = \
+        tools.backtest_mod = tools.plots_mod = mocks
+    for k in tools.USING_MOCKS:
+        tools.USING_MOCKS[k] = True
+    tools.refresh_edges()
     mocks.reset()
+    tools.refresh_edges()
     return Agent(llm=_OfflineLLM())
 
 
