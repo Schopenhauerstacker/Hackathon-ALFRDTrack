@@ -22,8 +22,8 @@ try:
 except ImportError:
     HAVE_Q = False
 
-# escape hatch: STANDIN_NO_ARROWS=1 forces the numbered-key mode
-if os.environ.get("STANDIN_NO_ARROWS") == "1":
+# escape hatch: MIDEX_NO_ARROWS=1 forces the numbered-key mode
+if os.environ.get("MIDEX_NO_ARROWS") == "1":
     HAVE_Q = False
 
 _BACK, _QUIT, _TYPED, _POP = "__back__", "__quit__", "__typed__", "__pop__"
@@ -164,7 +164,7 @@ class Navigator:
             print(result)
 
     def _push(self, node: dict) -> None:
-        node.setdefault("crumb", "stand-in")
+        node.setdefault("crumb", "midex")
         if self.stack:
             node["crumb"] = self.stack[-1]["crumb"] + "/" + node["key"]
         self.stack.append(node)
@@ -208,7 +208,7 @@ class Navigator:
             return (f"  {render.money(ev)} at stake · "
                     f"{len(edges)} open edges")
 
-        return self._menu("stand-in", "STAND-IN — where to?", [
+        return self._menu("midex", "MIDEX — where to?", [
             ("edges     — review queue, inspect, decide, draft",
              lambda: self._edges_menu()),
             ("data      — transactions, counterparties, balances",

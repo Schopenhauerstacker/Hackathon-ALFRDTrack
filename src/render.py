@@ -20,7 +20,7 @@ LINE = "─" * 64
 
 
 def _rgb(r: int, g: int, b: int, s: str) -> str:
-    if not (_SUPPORTS or os.environ.get("STANDIN_FORCE_COLOR") == "1"):
+    if not (_SUPPORTS or os.environ.get("MIDEX_FORCE_COLOR") == "1"):
         return s
     return f"\033[38;2;{r};{g};{b}m{s}\033[0m"
 
@@ -38,18 +38,19 @@ def _lerp3(t: float, stops: list[tuple]) -> tuple:
 
 
 def logo() -> str:
-    """Three rising candlesticks: sky→emerald→lime gradient across the
-    chart, wicks a dimmer shade of each column's colour."""
+    """MIDEX where M·I·D are the candle bodies — wicks run through the
+    word, top and bottom, in a sky→emerald→lime gradient. EX trails off
+    plain: the middle of the word is the chart."""
     rows = [
-        "            │",
-        "       │   ███",
-        "  │   ███  ███",
-        " ███   │   ███",
-        " ███   │    │",
-        "  │    │    │",
+        "      ┃",
+        "  ┃   ┃   ┃",
+        "  M   I   D   E X",
+        "  ┃   ┃   ┃",
+        "      ┃",
     ]
-    stops = [(56, 189, 248), (52, 211, 153), (190, 242, 100)]  # sky, emerald, lime
-    w = 13
+    stops = [(56, 189, 248), (52, 211, 153), (190, 242, 100)]
+    chart_end = 13                        # cols ≥ this are the plain "EX"
+    w = chart_end
     out = []
     for row in rows:
         line = ""
@@ -57,20 +58,20 @@ def logo() -> str:
             if ch == " ":
                 line += ch
                 continue
+            if i >= chart_end:
+                line += dim(ch)
+                continue
             c = _lerp3(min(1.0, i / w), stops)
-            if ch == "│":                      # wick: dimmer shade
-                c = tuple(round(v * 0.55) for v in c)
+            if ch == "┃":
+                c = tuple(round(v * 0.6) for v in c)
+            else:
+                ch = f"\033[1m{ch}" if _SUPPORTS else ch   # bold bodies
             line += _rgb(*c, ch)
         out.append(line)
-    text = [
-        "",
-        f"  {bold('S T A N D - I N')}",
-        "",
-        "  treasury analyst · not a dashboard",
-        "  Larkhall Coffee Roasters · Keane & Keith",
-        "",
-    ]
-    return "\n".join(c + t for c, t in zip(out, text))
+    out.append("")
+    out.append("      " + dim("treasury analyst · agents in the middle"))
+    out.append("      " + dim("Larkhall Coffee Roasters · Keane & Keith"))
+    return "\n".join(out)
 
 
 def money(x: float) -> str:

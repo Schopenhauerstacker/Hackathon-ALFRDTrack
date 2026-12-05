@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import sys
 
-# anchor cwd to the project root so `standin` works from any directory;
+# anchor cwd to the project root so `midex` works from any directory;
 # must run before src imports (agent.py reads config.yaml at import)
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
@@ -65,7 +65,7 @@ def client_view() -> None:
 
 
 def main() -> None:
-    # anchor cwd to the project root so `standin` works from any directory
+    # anchor cwd to the project root so `midex` works from any directory
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     for stream in (sys.stdout, sys.stderr):
         try:
