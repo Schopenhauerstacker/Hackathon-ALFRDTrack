@@ -258,9 +258,12 @@ present as PDFs. Where both formats exist, the report uses the structured UBL
 record. For `BCI-5512`, the UBL payable is £3,600.00 while the PDF says
 £4,320.00; the bank debit is £3,600.00 and explicitly references `BCI-5512`.
 
-Invoices are processed by invoice date, then ID. Each receives the earliest
-unused bank debit on or after the invoice date with the same normalized
-supplier, currency and amount to the penny. The report maps the bank's
+The matcher first assigns debits that explicitly reference the invoice ID.
+It then considers debits without a supplier invoice reference for unmatched
+invoices. Both passes process invoices by date, then ID, and select the
+earliest unused eligible debit on or after the invoice date with the same
+normalized supplier, currency and amount to the penny. A debit referencing a
+different invoice is not eligible for fallback. The report maps the bank's
 truncated Merton Hygiene and Southbank Roaster supplier names to their full
 names. It makes no FX conversions or split-payment assumptions; an unmatched
 invoice is not necessarily unpaid. **Negative days mean early; positive days
@@ -277,7 +280,7 @@ and **16 unmatched invoices**.
 | Meridian Green Coffee | 0 | 6 | — |
 | Merton Hygiene Supplies Ltd | 7 | 0 | +0.00 |
 | Northfold Labels | 7 | 0 | -0.43 |
-| Pressmark Packaging Ltd | 6 | 1 | -4.50 |
+| Pressmark Packaging Ltd | 6 | 1 | -1.00 |
 | Southbank Roaster Spares Ltd | 7 | 0 | +0.29 |
 | Stockwell Arches Ltd | 4 | 0 | +0.00 |
 | Volt & Co | 5 | 1 | +0.00 |
@@ -353,7 +356,7 @@ and **16 unmatched invoices**.
 | Northfold Labels | [NF-8841](keane-keith-pack/clients/larkhall/bills/northfold_labels_NF-8841.pdf) | 2026-10-08 | 2026-10-22 | 2026-10-22 | 0 | GBP 342.00 | `lar-bank-202610-0045` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 45) |
 | Northfold Labels | [NF-8865](keane-keith-pack/clients/larkhall/bills/northfold_labels_NF-8865.pdf) | 2026-10-26 | 2026-11-09 | 2026-11-09 | 0 | GBP 372.00 | `lar-bank-202611-0018` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 18) |
 | Northfold Labels | [NF-8892](keane-keith-pack/clients/larkhall/bills/northfold_labels_NF-8892.pdf) | 2026-11-17 | 2026-12-01 | 2026-11-27 | -4 | GBP 330.00 | `lar-bank-202611-0061` ([2026-11.csv](keane-keith-pack/clients/larkhall/bank/2026-11.csv), row 61) |
-| Pressmark Packaging Ltd | [PM-2026-0610](keane-keith-pack/worked-examples/larkhall/bills/pressmark_packaging_PM-2026-0610.pdf) | 2026-06-10 | 2026-07-10 | 2026-06-11 | -29 | GBP 1,092.00 | `lar-bank-202606-0013` ([2026-06.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-06.csv), row 13) |
+| Pressmark Packaging Ltd | [PM-2026-0610](keane-keith-pack/worked-examples/larkhall/bills/pressmark_packaging_PM-2026-0610.pdf) | 2026-06-10 | 2026-07-10 | 2026-07-02 | -8 | GBP 1,092.00 | `lar-bank-202607-0007` ([2026-07.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-07.csv), row 7) |
 | Pressmark Packaging Ltd | [PM-2026-0710](keane-keith-pack/worked-examples/larkhall/bills/pressmark_packaging_PM-2026-0710.pdf) | 2026-07-10 | 2026-08-09 | 2026-08-10 | +1 | GBP 1,092.00 | `lar-bank-202608-0022` ([2026-08.csv](keane-keith-pack/worked-examples/larkhall/bank/2026-08.csv), row 22) |
 | Pressmark Packaging Ltd | [PM-2026-0810](keane-keith-pack/worked-examples/larkhall/bills/pressmark_packaging_PM-2026-0810.pdf) | 2026-08-10 | 2026-09-09 | 2026-09-09 | 0 | GBP 1,092.00 | `lar-bank-202609-0025` ([2026-09.csv](keane-keith-pack/clients/larkhall/bank/2026-09.csv), row 25) |
 | Pressmark Packaging Ltd | [PM-2026-0912](keane-keith-pack/clients/larkhall/bills/pressmark_packaging_PM-2026-0912.pdf) | 2026-09-11 | 2026-10-11 | 2026-10-12 | +1 | GBP 1,092.00 | `lar-bank-202610-0022` ([2026-10.csv](keane-keith-pack/clients/larkhall/bank/2026-10.csv), row 22) |

@@ -487,9 +487,45 @@ def test_supplier_payment_timing_matches_each_eligible_debit_once(monkeypatch):
         ("B", "0", "B.pdf", "bank.csv", 2, "2026-01-06", "2026-01-10", "2026-01-13", 3, 100),
     ]
     assert [(m["invoice_id"], m["reason"]) for m in supplier["unmatched_invoices"]] == [
-        ("C", "All eligible debits already matched to earlier invoices"),
+        ("C", "All eligible debits already matched to other invoices"),
         ("D", "Same-supplier exact debits precede the invoice date"),
         ("E", "No same-supplier debit in the same currency for the exact amount"),
+    ]
+
+
+def test_supplier_payment_timing_prioritizes_references_and_skips_other_invoice_debits(monkeypatch):
+    invoices = [
+        _supplier_payments.SupplierInvoice(
+            invoice_id, "Pressmark Packaging Ltd", date(2026, 6, day), date(2026, 7, 10),
+            Decimal(amount), "GBP", f"{invoice_id}.pdf",
+        )
+        for invoice_id, day, amount in [
+            ("PM-2026-0601", 1, "1092.00"),
+            ("PM-2026-0610", 10, "1092.00"),
+            ("PM-2026-0620", 20, "500.00"),
+        ]
+    ]
+    frame = transactions(
+        ("2026-06-11", -1092, "pressmark packaging ltd"),
+        ("2026-07-02", -1092, "pressmark packaging ltd"),
+        ("2026-07-03", -1092, "pressmark packaging ltd"),
+        ("2026-07-04", -500, "pressmark packaging ltd"),
+    ).assign(
+        description=["Pressmark PM-2026-0514", "Pressmark", "Pressmark", "Pressmark PM-2026-06201"],
+        reference=[None, "[pm-2026-0610]", None, None],
+        source_file="bank.csv", source_row=lambda frame: frame.index + 2,
+    )
+    monkeypatch.setattr(forecast, "load_supplier_invoices", lambda _: invoices)
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+
+    supplier, = forecast.supplier_payment_timing()["suppliers"]
+
+    assert [(m["invoice_id"], m["bank_line_id"], m["days_from_due"]) for m in supplier["matches"]] == [
+        ("PM-2026-0601", "2", -7),
+        ("PM-2026-0610", "1", -8),
+    ]
+    assert [(m["invoice_id"], m["reason"]) for m in supplier["unmatched_invoices"]] == [
+        ("PM-2026-0620", "Eligible amount and date, but all debits reference other invoices"),
     ]
 
 

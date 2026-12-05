@@ -82,7 +82,22 @@ def _pence(amount: Decimal) -> Decimal:
     return amount.quantize(Decimal("0.01"))
 
 
+def _invoice_reference_patterns(invoices: list[SupplierInvoice]) -> dict[str, re.Pattern]:
+    families = {}
+    for invoice in invoices:
+        name = normalize_counterparty(invoice.supplier)
+        parts = re.split(r"([0-9]+)", invoice.invoice_id)
+        family = "".join(r"[0-9]+" if i % 2 else re.escape(part) for i, part in enumerate(parts))
+        families.setdefault(name, set()).add(family)
+    return {
+        name: re.compile(r"(?<![\w-])(?:" + "|".join(sorted(patterns)) + r")(?![\w-])", re.IGNORECASE)
+        for name, patterns in families.items()
+    }
+
+
 def match_supplier_payments(invoices: list[SupplierInvoice], transactions: pd.DataFrame) -> dict:
+    reference_patterns = _invoice_reference_patterns(invoices)
+    references = {}
     debits = {}
     for row in transactions.itertuples(index=False):
         if row.amount >= 0:
@@ -92,12 +107,38 @@ def match_supplier_payments(invoices: list[SupplierInvoice], transactions: pd.Da
         currency = getattr(row, "currency", "GBP")
         key = (name, currency, _pence(-Decimal(str(row.amount))))
         debits.setdefault(key, []).append(row)
+        pattern = reference_patterns.get(name)
+        references[row.tx_id] = {
+            match[0].casefold()
+            for field in ("description", "reference")
+            if pattern is not None and isinstance(text := getattr(row, field, None), str)
+            for match in pattern.finditer(text)
+        }
     for rows in debits.values():
         rows.sort(key=lambda row: (row.date, row.source_file, row.source_row, row.tx_id))
 
-    suppliers = {}
+    ordered = sorted(invoices, key=lambda bill: (bill.invoice_date, bill.invoice_id, bill.source_file))
+    eligible = {}
+    for invoice in ordered:
+        key = (normalize_counterparty(invoice.supplier), invoice.currency, _pence(invoice.amount))
+        eligible[invoice] = [row for row in debits.get(key, []) if row.date.date() >= invoice.invoice_date]
+
+    payments = {}
     used = set()
-    for invoice in sorted(invoices, key=lambda bill: (bill.invoice_date, bill.invoice_id, bill.source_file)):
+    for explicit in (True, False):
+        for invoice in ordered:
+            if invoice in payments:
+                continue
+            for row in eligible[invoice]:
+                ids = references[row.tx_id]
+                matches_reference = invoice.invoice_id.casefold() in ids if explicit else not ids
+                if row.tx_id not in used and matches_reference:
+                    payments[invoice] = row
+                    used.add(row.tx_id)
+                    break
+
+    suppliers = {}
+    for invoice in ordered:
         name = normalize_counterparty(invoice.supplier)
         summary = suppliers.setdefault(name, {
             "supplier": invoice.supplier, "matched_count": 0, "average_days_from_due": None,
@@ -109,10 +150,9 @@ def match_supplier_payments(invoices: list[SupplierInvoice], transactions: pd.Da
             "amount": float(invoice.amount), "currency": invoice.currency, "invoice_source_file": invoice.source_file,
         }
         key = (name, invoice.currency, _pence(invoice.amount))
-        candidates = [row for row in debits.get(key, []) if row.date.date() >= invoice.invoice_date]
-        payment = next((row for row in candidates if row.tx_id not in used), None)
+        candidates = eligible[invoice]
+        payment = payments.get(invoice)
         if payment is not None:
-            used.add(payment.tx_id)
             payment_date = payment.date.date()
             summary["matches"].append({
                 **trace, "bank_line_id": payment.tx_id, "bank_source_file": payment.source_file,
@@ -120,8 +160,13 @@ def match_supplier_payments(invoices: list[SupplierInvoice], transactions: pd.Da
                 "days_from_due": (payment_date - invoice.due_date).days,
             })
         else:
-            if candidates:
-                reason = "All eligible debits already matched to earlier invoices"
+            if candidates and all(
+                references[row.tx_id] and invoice.invoice_id.casefold() not in references[row.tx_id]
+                for row in candidates
+            ):
+                reason = "Eligible amount and date, but all debits reference other invoices"
+            elif candidates:
+                reason = "All eligible debits already matched to other invoices"
             elif key in debits:
                 reason = "Same-supplier exact debits precede the invoice date"
             else:
