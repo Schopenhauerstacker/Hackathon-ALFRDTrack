@@ -32,26 +32,12 @@ BANNER = r"""
 
 
 def manager_session() -> None:
+    from src.menu import Navigator
     llm = DevinCLI()
     agent = Agent(llm)
     print(BANNER)
-    print(agent.open_briefing())
-    print(render.dim(f"  llm: {'devin -p (' + llm.model + ')' if llm.available else 'offline — commands only'}"))
-    print(agent.present_next())
-    print(render.dim("  `help` for commands"))
-
-    while True:
-        try:
-            text = input(render.cyan("\nyou ▸ "))
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
-        if not text.strip():
-            continue
-        out = agent.handle(text)
-        if out == "__quit__" or text.strip().lower() in ("quit", "exit", "q"):
-            break
-        print(out)
+    print(render.dim(f"  llm: {'devin -p (' + llm.model + ')' if llm.available else 'offline — menus only'}"))
+    Navigator(agent).run()
     print(render.dim("session closed — drafts in outputs/drafts/, "
                      "csvs in outputs/exports/"))
 

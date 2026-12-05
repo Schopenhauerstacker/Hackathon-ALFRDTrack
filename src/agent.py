@@ -21,9 +21,14 @@ from src import export, render, tools
 from src.llm import DevinCLI, classify_intent
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_CFG = yaml.safe_load(open(os.path.join(_ROOT, "config.yaml")))
-ASK_MIN = _CFG["agent"]["ask_confidence_min"]
-ASK_MAX = _CFG["agent"]["ask_confidence_max"]
+_CONFIG_PATH = os.path.join(_ROOT, "config.yaml")
+
+
+def ask_band() -> tuple[float, float]:
+    """Read live from config.yaml so `tune` takes effect immediately."""
+    cfg = yaml.safe_load(open(_CONFIG_PATH))
+    a = cfg["agent"]
+    return a["ask_confidence_min"], a["ask_confidence_max"]
 
 
 def _open_file(path: str) -> None:
@@ -65,7 +70,8 @@ class Agent:
         if edge is None:
             return render.green("Queue clear — no open edges.")
         self.current = edge
-        return (render.edge_card(edge, ASK_MIN, ASK_MAX,
+        lo, hi = ask_band()
+        return (render.edge_card(edge, lo, hi,
                                  spark=self._spark(edge))
                 + "\n" + self._ask_or_assert(edge))
 
@@ -79,7 +85,8 @@ class Agent:
         return render.sparkline(list(vals), "payments £")
 
     def _ask_or_assert(self, edge: dict) -> str:
-        if ASK_MIN <= edge["probability"] <= ASK_MAX:
+        lo, hi = ask_band()
+        if lo <= edge["probability"] <= hi:
             return render.yellow(
                 f"  Confidence sits in the ask band — your call: "
                 f"confirm or dismiss?"
