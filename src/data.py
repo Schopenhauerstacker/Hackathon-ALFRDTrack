@@ -7,6 +7,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 BANK_LINES = ROOT / "keane-keith-pack" / "starter" / "data" / "bank_lines.jsonl"
+DEFAULT_CLIENT = "larkhall"
 
 _CARD_NUMBER = re.compile(r"\bcard\s+(?:[*x]+\s*)?\d+\b|(?:[*x]{2,}\s*)\d+\b")
 _DATE = re.compile(r"\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b")
@@ -21,6 +22,10 @@ def _normalize_counterparty(name: str) -> str:
 
 
 def load_transactions() -> pd.DataFrame:
+    return load_client_transactions(DEFAULT_CLIENT)
+
+
+def load_client_transactions(client: str) -> pd.DataFrame:
     columns = [
         "date", "amount", "counterparty", "description", "tx_id", "balance",
         "source_file", "source_row",
@@ -29,7 +34,7 @@ def load_transactions() -> pd.DataFrame:
     with BANK_LINES.open(encoding="utf-8") as bank_lines:
         for line in bank_lines:
             tx = json.loads(line)
-            if tx["client"] != "larkhall":
+            if tx["client"] != client:
                 continue
             records.append((
                 tx["date"], float(tx["amount_gbp"]),

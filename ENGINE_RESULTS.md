@@ -55,7 +55,8 @@ evaluable); expected value is probability times stake.
 The £100 floor applies before merging related pattern breaks into price or
 client-drift alerts. Follow-up records, when present, must corroborate the same
 pattern deviation or show that client payment intervals continued to run long.
-All corroborating and merged source IDs are kept. Seven alerts survived the screen:
+All corroborating and merged source IDs are kept. Seven alerts from the original
+detectors survived the screen:
 
 - Meridian Green and Altiplano: the November bank debits plus matching bank
   fees exceed their September/October daily medians. The feed does not prove unit prices rose.
@@ -132,3 +133,18 @@ combined_drift | altiplano coffee traders | EV £0.00 | stake £5,724.98 | p=0.0
   The z-scores were +2.23 for amount, -2.00 for delay and -1.67 for frequency; none exceeded 3 in magnitude.
   Source IDs: lar-bank-202609-0043, lar-bank-202609-0044, lar-bank-202610-0035, lar-bank-202610-0036, lar-bank-202608-0037, lar-bank-202608-0040, lar-bank-202611-0037, lar-bank-202611-0038
 ```
+
+## Generalization check: Marram & Moth
+
+`python -m src.edges --client marram-moth` used the same engine and configuration,
+on all 262 GBP lines for the exact source client ID `marram-moth` from 1 June to
+30 November 2026. No Larkhall feedback was applied. Calibration was estimated
+separately from the Marram & Moth history (no threshold retuning).
+
+| Detector | Counterparty | Amount at stake | Probability (confirmed / evaluated) | Evidence |
+| --- | --- | ---: | ---: | --- |
+| Pattern break | Lino Baltic | £3,060.09 | 50.0% (1 / 2) | An expected outflow was still absent on 10 November. |
+| Price increase | Inkwell Print Studio | £2,753.14 | 37.5% (3 / 8) | The 26 November debit was £1,788.00 versus a £1,656.00 median; the reported stake is annualized. |
+| Pattern break | Shopify | £204.30 | 50.0% (1 / 2) | Early June bank postings deviated from the short baseline; check the underlying settlements before treating this as a lasting change. |
+
+No duplicate, client-drift, combined-drift or cash-chain alerts passed the screen.

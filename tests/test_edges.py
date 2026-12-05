@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from src import edges
-from src.data import BANK_LINES, _normalize_counterparty, load_transactions
+from src.data import BANK_LINES, _normalize_counterparty, load_client_transactions, load_transactions
 
 
 @pytest.fixture
@@ -259,3 +259,16 @@ def test_larkhall_edges_trace_exact_source_rows_and_have_no_duplicates(monkeypat
         assert edge["stats"]["source_rows"] == [
             {"tx_id": tx_id, **rows[tx_id]["source"]} for tx_id in edge["source_tx_ids"]
         ]
+
+
+def test_generalization_uses_exact_client_and_isolated_source_rows():
+    assert load_client_transactions("marram_moth").empty
+    frame = load_client_transactions("marram-moth")
+    assert len(frame) == 262
+    assert frame["source_file"].str.contains("/marram-moth/", regex=False).all()
+    references = frame.set_index("tx_id")[["source_file", "source_row"]].to_dict("index")
+    ranked = edges._rank_edges(frame, edges._empty_feedback())
+    assert ranked
+    for edge in ranked:
+        for row in edge["stats"]["source_rows"]:
+            assert references[row["tx_id"]] == {"source_file": row["file"], "source_row": row["row"]}

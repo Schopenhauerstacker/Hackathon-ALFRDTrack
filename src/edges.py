@@ -1,14 +1,14 @@
+import argparse
 import hashlib
 import json
 from collections import deque
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import yaml
 
-from .data import ROOT, _normalize_counterparty, load_transactions
+from .data import DEFAULT_CLIENT, ROOT, _normalize_counterparty, load_client_transactions, load_transactions
 
 
 CONFIG_PATH = ROOT / "config.yaml"
@@ -493,10 +493,14 @@ def _detect(frame, config, intervals):
     return edges
 
 
+def _empty_feedback():
+    return {"verdicts": {}, "exceptions": [], "intervals": {}}
+
+
 def _load_feedback():
     if FEEDBACK_PATH.exists():
         return json.loads(FEEDBACK_PATH.read_text(encoding="utf-8"))
-    return {"verdicts": {}, "exceptions": [], "intervals": {}}
+    return _empty_feedback()
 
 
 def _calibration_outcome(edge, frame, cutoff, end, config):
@@ -582,9 +586,11 @@ def _calibrate(frame, config):
 
 
 def get_edges() -> list[dict]:
-    feedback = _load_feedback()
+    return _rank_edges(load_transactions(), _load_feedback())
+
+
+def _rank_edges(frame, feedback):
     config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    frame = load_transactions()
     edges = _detect(frame, config, feedback["intervals"])
     calibration = _calibrate(frame, config)
     exceptions = {(entry["counterparty"], entry["rule"]) for entry in feedback["exceptions"]}
@@ -640,8 +646,18 @@ def apply_feedback(edge_id: str, feedback: dict) -> dict:
     return {**original, "status": verdict}
 
 
-def main():
-    for edge in get_edges()[:10]:
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Print the top ten treasury alerts.")
+    parser.add_argument("--client", default=DEFAULT_CLIENT, help="Exact client ID in the starter JSONL")
+    args = parser.parse_args(argv)
+    if args.client == DEFAULT_CLIENT:
+        ranked = get_edges()
+    else:
+        frame = load_client_transactions(args.client)
+        if frame.empty:
+            parser.error(f"no bank lines for client {args.client!r}")
+        ranked = _rank_edges(frame, _empty_feedback())
+    for edge in ranked[:10]:
         print(f"{edge['type']} | {edge['counterparty']} | EV £{edge['expected_value']:,.2f}"
               f" | stake £{edge['amount_at_stake']:,.2f} | p={edge['probability']:.2f}")
         for fact in edge["explanation_facts"]:
