@@ -19,6 +19,44 @@ def cyan(s):    return _c("36", s)
 LINE = "─" * 64
 
 
+def _rgb(r: int, g: int, b: int, s: str) -> str:
+    return f"\033[38;2;{r};{g};{b}m{s}\033[0m" if _SUPPORTS else s
+
+
+def logo() -> str:
+    """Three candlesticks, horizontal blue→green→lime truecolor gradient."""
+    rows = [
+        "            │",
+        "       │   ███",
+        "  │   ███  ███",
+        " ███   │   ███",
+        " ███   │    │",
+        "  │    │    │",
+    ]
+    c1, c2 = (56, 189, 248), (163, 230, 53)   # sky → lime
+    w = 13
+    out = []
+    for r_i, row in enumerate(rows):
+        line = ""
+        for i, ch in enumerate(row):
+            if ch == " ":
+                line += ch
+                continue
+            t = min(1.0, i / w)
+            c = tuple(round(a + (b - a) * t) for a, b in zip(c1, c2))
+            line += _rgb(*c, ch)
+        out.append(line)
+    text = [
+        "",
+        f"  {bold('S T A N D - I N')}",
+        "",
+        "  treasury analyst · not a dashboard",
+        "  Larkhall Coffee Roasters · Keane & Keith",
+        "",
+    ]
+    return "\n".join(c + t for c, t in zip(out, text))
+
+
 def money(x: float) -> str:
     sign = "-" if x < 0 else ""
     return f"{sign}£{abs(x):,.2f}"
