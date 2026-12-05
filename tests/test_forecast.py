@@ -1,0 +1,178 @@
+import json
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from src import _tmp_data, backtest, forecast, plots
+
+
+def transactions(*rows):
+    return pd.DataFrame(rows, columns=["date", "amount", "counterparty"]).assign(
+        tx_id=lambda frame: frame.index.map(str), description="",
+    )
+
+
+@pytest.fixture
+def config(monkeypatch):
+    settings = forecast._config()
+    monkeypatch.setattr(forecast, "_config", lambda: settings)
+    monkeypatch.setattr(backtest, "_config", lambda: settings)
+    monkeypatch.setattr(plots, "_config", lambda: settings)
+    return settings
+
+
+def test_loader_filters_and_preserves_references(tmp_path, monkeypatch):
+    dataset = tmp_path / _tmp_data.BANK_LINES
+    dataset.parent.mkdir(parents=True)
+    entry = {
+        "id": "stable-id", "client": "larkhall", "date": "2026-09-01",
+        "amount": -10.0, "description": "raw reference", "counterparty": "  SIP Coffee ",
+        "source": {"file": "bank.csv", "row": 12},
+    }
+    dataset.write_text("\n".join(map(json.dumps, [entry, dict(entry, client="carter")])), encoding="utf-8")
+    monkeypatch.setattr(_tmp_data, "ROOT", tmp_path)
+
+    frame = _tmp_data.load_transactions()
+
+    assert len(frame) == 1
+    assert pd.api.types.is_datetime64_any_dtype(frame["date"])
+    row = frame.iloc[0]
+    assert row["tx_id"] == "stable-id"
+    assert row["source_row"] == 12
+    assert row["source_file"] == "bank.csv"
+    assert row["counterparty"] == "sip coffee"
+    assert row["description"] == "raw reference"
+    assert row["amount"] == -10
+    assert pd.isna(row["balance"])
+
+
+def test_delay_moves_the_minimum_and_other_scenarios_work(monkeypatch, config):
+    frame = transactions(("2026-01-01", -10, "rent"), ("2026-01-05", -10, "rent"), ("2026-01-09", -10, "rent"))
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+    config["forecast"].update(start_balance=100, horizon_days=8)
+
+    assert forecast.simulate([]) == {
+        "min_balance": 50.0, "min_date": "2026-01-17", "days_below_buffer": 0, "buffer": 15.0,
+    }
+    assert forecast.simulate([{"delay": {"counterparty": "RENT", "days": 2}}]) == {
+        "min_balance": 60.0, "min_date": "2026-01-15", "days_below_buffer": 0, "buffer": 15.0,
+    }
+    config["forecast"]["buffer"] = 64
+    result = forecast.forecast_balance(70, 8, [
+        {"remove": {"counterparty": "rent"}},
+        {"one_off": {"date": "2026-01-12", "amount": -7}},
+        {"one_off": {"date": "2026-01-09", "amount": -100}},
+    ])
+    assert list(result) == ["date", "balance"]
+    assert result["date"].tolist() == list(pd.date_range("2026-01-10", periods=8))
+    assert result["balance"].tolist() == [70.0, 70.0, *([63.0] * 6)]
+    assert forecast.simulate([{"delay": {"counterparty": "rent", "days": 2}}])["days_below_buffer"] == 3
+
+
+def test_balance_anchors_use_reported_close_then_later_movements(monkeypatch, config):
+    frame = transactions(
+        ("2026-01-01", 50, "first"), ("2026-01-03", -7, "second"),
+        ("2026-01-03", -2, "third"), ("2026-01-05", 12, "fourth"),
+    ).assign(balance=[None, 90.0, None, None])
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+    config["forecast"]["start_balance"] = 20
+
+    balances = forecast._daily_balances(forecast._prepare(frame), 20)
+    assert balances.tolist() == [70.0, 70.0, 88.0, 88.0, 100.0]
+    assert forecast.forecast_balance(None, 2, None)["balance"].tolist() == [100.0, 100.0]
+    assert forecast.forecast_balance(0, 1, None)["balance"].tolist() == [0.0]
+
+
+def test_fit_requires_distinct_dates_and_stable_intervals(config):
+    history = transactions(
+        ("2026-01-01", 10, "stable"), ("2026-01-01", 2, "stable"),
+        ("2026-01-08", 14, "stable"), ("2026-01-15", 13, "stable"),
+        ("2026-01-01", 10, "same day"), ("2026-01-01", 10, "same day"),
+        ("2026-01-01", 10, "same day"),
+        ("2026-01-01", 10, "unstable"), ("2026-01-02", 10, "unstable"),
+        ("2026-01-15", 10, "unstable"),
+    )
+
+    patterns = forecast._fit_patterns(forecast._prepare(history), config)
+
+    assert [(p.counterparty, p.interval_days, p.amount) for p in patterns] == [("stable", 7, 13.0)]
+
+
+def test_backtest_scopes_training_reserves_final_holdout_and_scores_naive(monkeypatch, config):
+    dates = pd.date_range("2026-01-01", periods=57)
+    rows = [(date, 100, "weekly") for date in dates[::7]]
+    rows += [(date, 5, "once" + str(i)) for i, date in enumerate(dates[15:])]
+    frame = transactions(*rows)
+    monkeypatch.setattr(backtest, "load_transactions", lambda: frame)
+    config["backtest"].update(train_days=15, test_days=14, step_days=14, holdout_days=14)
+    monitored = []
+
+    def monitor_patterns(train):
+        monitored.append(train["date"].max())
+        return [{"type": "pattern_break", "counterparty": "retired"}]
+
+    monkeypatch.setattr(backtest, "edges", SimpleNamespace(monitor_patterns=monitor_patterns))
+
+    result = backtest.run_backtest()
+
+    assert set(result) == {"folds", "mean", "std", "holdout"}
+    assert len(result["folds"]) == 2
+    first = result["folds"][0]
+    assert set(first) == {"train_start", "train_end", "test_start", "test_end", *backtest.METRICS}
+    assert first["train_end"] == "2026-01-15"
+    assert first["test_start"] == "2026-01-16"
+    assert result["folds"][-1]["test_end"] == "2026-02-12"
+    assert result["holdout"]["test_start"] == "2026-02-13"
+    assert result["holdout"]["test_end"] == "2026-02-26"
+    assert monitored == list(pd.to_datetime(["2026-01-15", "2026-01-29", "2026-02-12"]))
+    assert first["n_patterns"] == first["n_retired"] == 1
+    assert first["flow_hit_rate_2d"] == 1.0
+    assert first["mae_1d"] == 5
+    assert first["skill_1d"] == pytest.approx(1 - 5 / ((14 * 5 + 2 * 100) / 14))
+    assert first["mae_7d"] == 35
+    assert first["skill_7d"] == pytest.approx(1 - 35 / 135)
+    assert first["mae_14d"] == 70
+    assert first["skill_14d"] == pytest.approx(1 - 70 / 270)
+    assert backtest.backtest_summary() == {
+        "mean_skill_7d": result["mean"]["skill_7d"],
+        "mean_flow_hit_rate_2d": result["mean"]["flow_hit_rate_2d"],
+        "n_folds": 2,
+        "holdout_skill_7d": result["holdout"]["skill_7d"],
+    }
+
+
+def test_zero_naive_error_and_no_monitor_are_reported_as_null(monkeypatch, config):
+    frame = transactions(("2026-01-01", 20, "one-off"), ("2026-02-16", 0, "last"))
+    monkeypatch.setattr(backtest, "load_transactions", lambda: frame)
+    monkeypatch.setattr(backtest, "edges", None)
+    config["backtest"].update(train_days=19, test_days=14, step_days=14, holdout_days=14)
+
+    result = backtest.run_backtest()
+
+    assert result["mean"]["mae_1d"] == 0
+    assert result["mean"]["skill_1d"] is None
+    assert result["std"]["skill_7d"] is None
+    assert result["holdout"]["flow_hit_rate_2d"] is None
+    assert result["holdout"]["n_retired"] is None
+
+
+def test_flow_hits_match_counterparty_and_sign_and_never_reuse_actual():
+    flows = [(pd.Timestamp(date), party, amount) for date, party, amount in [
+        ("2026-01-01", "payee", 1), ("2026-01-03", "payee", 1), ("2026-01-04", "other", 1),
+    ]]
+    actual = forecast._prepare(transactions(("2026-01-02", 1, "payee"), ("2026-01-04", -1, "other")))
+
+    assert backtest._flow_hit_rate(flows, actual, 2) == pytest.approx(1 / 3)
+
+
+def test_chart_functions_write_pngs(monkeypatch, config, tmp_path):
+    frame = transactions(*[(date, 100, "weekly") for date in pd.date_range("2026-01-01", periods=15, freq="7D")])
+    monkeypatch.setattr(plots, "load_transactions", lambda: frame)
+    monkeypatch.setattr(plots, "OUTPUTS", tmp_path)
+    config["backtest"].update(train_days=28, test_days=14, step_days=14, holdout_days=14)
+
+    assert plots.plot_pattern("WEEKLY") == str(tmp_path / "pattern_weekly.png")
+    assert plots.plot_backtest() == str(tmp_path / "backtest.png")
+    for image in tmp_path.glob("*.png"):
+        assert image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
