@@ -8,6 +8,7 @@ The engine read 389 Larkhall lines from the starter JSONL (June–November 2026)
 | Price increase | 3 |
 | Client drift | 3 |
 | Pattern break | 1 |
+| Combined drift | 1 |
 
 All 26 weekly £45.00 Brixton Market Pitch payments followed the seven-day
 schedule; none was flagged. Each edge's `source_tx_ids` comes from the bank feed,
@@ -45,6 +46,7 @@ evaluable); expected value is probability times stake.
 | Price increase | 4 / 5 | 0.80 |
 | Client drift | 3 / 4 | 0.75 |
 | Pattern break | 6 / 14 | 0.43 |
+| Combined drift | 0 / 0 | 0.00 |
 
 ### Larkhall source audit
 
@@ -62,6 +64,16 @@ All corroborating and merged source IDs are kept. Seven alerts survived the scre
 - Pilgrim: two subsequent gaps were 17 and 23 days versus a nine-day baseline.
 - Tulse Hill: two subsequent gaps were 24 and 19 days versus a ten-day baseline.
 - Little Fern: two subsequent gaps were both 24 days versus a 15-day baseline.
+
+## Combined drift
+
+The amount z-score compares the latest daily total against the baseline amount.
+Delay compares its date against the scheduled date; frequency compares the mean
+of the last three gaps with the baseline median gap. The monitor weights their
+absolute z-scores equally. It flags when the sum exceeds 5 and no component
+exceeds 3. Holdout confirmation means that the combined score stays above 5.
+Altiplano's 16 November outflow was higher and arrived on a faster cadence
+than its baseline. No combined alert had an evaluable Larkhall holdout.
 
 ## `python -m src.edges`
 
@@ -100,4 +112,8 @@ client_drift | little fern | EV £688.35 | stake £917.80 | p=0.75
   The late-payment CUSUM reached 4.40; the typical receipt is £917.80.
   The recurring payment pattern also retired.
   Source IDs: lar-bank-202608-0003, lar-bank-202608-0044, lar-bank-202609-0010, lar-bank-202609-0046, lar-bank-202610-0015, lar-bank-202611-0004, lar-bank-202611-0055, lar-bank-202606-0014, lar-bank-202607-0008, lar-bank-202607-0044
+combined_drift | altiplano coffee traders | EV £0.00 | stake £5,724.98 | p=0.00
+  On 2026-11-16, the combined amount, delay and frequency score was 5.90.
+  The z-scores were +2.23 for amount, -2.00 for delay and -1.67 for frequency; none exceeded 3 in magnitude.
+  Source IDs: lar-bank-202609-0043, lar-bank-202609-0044, lar-bank-202610-0035, lar-bank-202610-0036, lar-bank-202608-0037, lar-bank-202608-0040, lar-bank-202611-0037, lar-bank-202611-0038
 ```

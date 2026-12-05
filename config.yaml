@@ -20,6 +20,14 @@ detectors:
     cusum_delta: 0.5
     cusum_threshold: 4
     follow_up_drift_z: 1
+  combined_drift:
+    weights:
+      amount: 1
+      delay: 1
+      frequency: 1
+    z_threshold: 3
+    score_threshold: 5
+    frequency_lookback: 3
 
 pattern_monitor:
   sharp_break_z: 3

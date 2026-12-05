@@ -29,10 +29,14 @@ class Profile:
     monthly: bool
 
     def expected_date(self, previous, interval=None):
-        if self.monthly and interval is None:
-            expected = previous + pd.DateOffset(months=1)
-            return expected.replace(day=min(round(self.usual_day), expected.days_in_month))
-        return previous + (self.median_interval if interval is None else interval) * DAY
+        return _expected_date(previous, self.median_interval, self.usual_day, self.monthly, interval)
+
+
+def _expected_date(previous, median_interval, usual_day, monthly, interval=None):
+    if monthly and interval is None:
+        expected = previous + pd.DateOffset(months=1)
+        return expected.replace(day=min(round(usual_day), expected.days_in_month))
+    return previous + (median_interval if interval is None else interval) * DAY
 
 
 def _mad(values, center):
@@ -59,6 +63,16 @@ def _profile(history, cfg):
     )
 
 
+def _profile_stats(profile):
+    return {
+        "median_amount": profile.median_amount, "mad_amount": profile.mad_amount,
+        "sigma_eff_amount": profile.sigma_amount, "median_interval": profile.median_interval,
+        "mad_interval": profile.mad_interval, "sigma_eff_days": profile.sigma_interval,
+        "usual_day_of_month": profile.usual_day, "monthly_schedule": profile.monthly,
+        "baseline_transactions": len(profile.source_ids),
+    }
+
+
 def _edge(kind, counterparty, stake, profile, observed_ids, facts, **stats):
     ids = list(dict.fromkeys([*profile.source_ids, *observed_ids]))
     identity = json.dumps([kind, counterparty, ids], separators=(",", ":"))
@@ -70,13 +84,7 @@ def _edge(kind, counterparty, stake, profile, observed_ids, facts, **stats):
         "probability": 0.0,
         "expected_value": 0.0,
         "source_tx_ids": ids,
-        "stats": {
-            "median_amount": profile.median_amount, "mad_amount": profile.mad_amount,
-            "sigma_eff_amount": profile.sigma_amount, "median_interval": profile.median_interval,
-            "mad_interval": profile.mad_interval, "sigma_eff_days": profile.sigma_interval,
-            "usual_day_of_month": profile.usual_day, "baseline_transactions": len(profile.source_ids),
-            **stats,
-        },
+        "stats": {**_profile_stats(profile), **stats},
         "explanation_facts": facts,
         "status": "open",
     }
@@ -166,6 +174,43 @@ def _client_drift(cp, daily, profiles, cfg):
                 observed_through=date.date().isoformat(),
             )
     return result
+
+
+def _combined_signal(daily, i, stats, cfg):
+    start = i - cfg["frequency_lookback"]
+    if start < 0:
+        return None
+    date, previous = daily.index[i], daily.index[i - 1]
+    expected = _expected_date(previous, stats["median_interval"], stats["usual_day_of_month"],
+                              stats["monthly_schedule"])
+    recent_gaps = np.diff(daily.index[start:i + 1]) / np.timedelta64(1, "D")
+    z = {
+        "amount": float((daily.iloc[i].amount - stats["median_amount"]) / stats["sigma_eff_amount"]),
+        "delay": float((date - expected) / DAY / stats["sigma_eff_days"]),
+        "frequency": float((recent_gaps.mean() - stats["median_interval"]) / stats["sigma_eff_days"]),
+    }
+    score = sum(cfg["weights"][key] * abs(value) for key, value in z.items())
+    return z, score
+
+
+def _combined_drift(cp, daily, profile, cfg):
+    if profile is None:
+        return None
+    i = len(daily) - 1
+    signal = _combined_signal(daily, i, _profile_stats(profile), cfg)
+    if signal is None:
+        return None
+    z, score = signal
+    if max(map(abs, z.values())) > cfg["z_threshold"] or score <= cfg["score_threshold"]:
+        return None
+    ids = daily["ids"].iloc[-(cfg["frequency_lookback"] + 1):].sum()
+    return _edge(
+        "combined_drift", cp, profile.median_amount, profile, ids, [
+            f"On {daily.index[i].date()}, the combined amount, delay and frequency score was {score:.2f}.",
+            f"The z-scores were {z['amount']:+.2f} for amount, {z['delay']:+.2f} for delay and "
+            f"{z['frequency']:+.2f} for frequency; none exceeded {cfg['z_threshold']:g} in magnitude.",
+        ], z_scores=z, combined_score=score, observed_through=daily.index[i].date().isoformat(),
+    )
 
 
 def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
@@ -351,6 +396,7 @@ def _detect(frame, config, intervals):
                                          detectors["price_increase"]))
         else:
             found.append(_client_drift(cp, daily, profiles, detectors["client_drift"]))
+        found.append(_combined_drift(cp, daily, profiles[daily.index[-1]], detectors["combined_drift"]))
         eligible = _screen_edges((edge for edge in found if edge is not None), daily, config)
         for edge in eligible:
             edge["stats"]["direction"] = "outflow" if outflow else "inflow"
@@ -398,6 +444,13 @@ def _calibration_outcome(edge, frame, cutoff, end, config):
         amounts = daily.loc[daily.index > cutoff, "amount"].head(monitor["watch_deviations"])
         minimum = stats["median_amount"] * (1 + detectors["price_increase"]["min_increase_pct"])
         return bool(amounts.gt(minimum).all()) if not amounts.empty else None
+    if kind == "combined_drift":
+        cfg = detectors["combined_drift"]
+        start = daily.index.searchsorted(cutoff, side="right")
+        stop = min(len(daily), start + monitor["watch_deviations"])
+        scores = [_combined_signal(daily, i, stats, cfg) for i in range(start, stop)]
+        observed = [signal[1] for signal in scores if signal is not None]
+        return all(score > cfg["score_threshold"] for score in observed) if observed else None
 
     continued, _ = _follow_up(edge, daily, monitor["watch_deviations"], monitor["watch_z"],
                               detectors["client_drift"]["follow_up_drift_z"], after=cutoff)

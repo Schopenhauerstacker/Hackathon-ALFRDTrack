@@ -155,6 +155,17 @@ def test_noise_screen_drops_drift_when_next_intervals_recover(dataset):
     assert not _of_type("client_drift")
 
 
+def test_combined_drift_requires_several_subthreshold_signals(dataset):
+    baseline = [(day, -100) for day in (0, 7, 14, 21)]
+    dataset(("combined", baseline + [(30, -105)]),
+            ("single large timing deviation", baseline + [(32, -105)]),
+            ("ordinary", baseline + [(28, -101)]))
+    edge, = _of_type("combined_drift")
+    assert edge["counterparty"] == "combined"
+    assert edge["stats"]["z_scores"] == pytest.approx({"amount": 2.5, "delay": 2, "frequency": 2 / 3})
+    assert edge["stats"]["combined_score"] == pytest.approx(2.5 + 2 + 2 / 3)
+
+
 def test_feedback_persists_confirmation_and_removes_dismissed_edge(dataset):
     feedback_path = dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
     edge, = _of_type("price_increase")
@@ -205,7 +216,9 @@ def test_larkhall_edges_trace_exact_source_rows_and_have_no_duplicates(monkeypat
 
     monkeypatch.setattr(edges, "FEEDBACK_PATH", tmp_path / "feedback.json")
     result = edges.get_edges()
-    assert {edge["type"] for edge in result} == {"price_increase", "client_drift", "pattern_break"}
+    kinds = {edge["type"] for edge in result}
+    assert {"price_increase", "client_drift", "pattern_break"} <= kinds
+    assert "duplicate" not in kinds
     values = [edge["expected_value"] for edge in result]
     assert values == sorted(values, reverse=True)
     for edge in result:
