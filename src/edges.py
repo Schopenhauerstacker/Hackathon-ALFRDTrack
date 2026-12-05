@@ -250,6 +250,7 @@ def _pattern_break(cp, daily, profiles, as_of, config, adjustment):
     interval = None
     catch_up = False
     rearm_on = None
+    rearm_includes_posting = False
 
     def observe(date, z, tx_ids, driver, previous, expected):
         nonlocal state, cusum, contributing
@@ -297,7 +298,7 @@ def _pattern_break(cp, daily, profiles, as_of, config, adjustment):
         terminal = i == len(daily)
         date = as_of if terminal else daily.index[i]
         if rearm_on is not None:
-            if date <= rearm_on:
+            if date < rearm_on or (date == rearm_on and (terminal or not rearm_includes_posting)):
                 continue
             rearm_on = None
             state, scheduled, cusum = "active", None, 0.0
@@ -331,6 +332,7 @@ def _pattern_break(cp, daily, profiles, as_of, config, adjustment):
                 rearm_on = _audit_follow_up(edge, daily, config)
                 if rearm_on is None:
                     return edge
+                rearm_includes_posting = False
                 break
             skipped = True
             expected = next_expected
@@ -345,6 +347,7 @@ def _pattern_break(cp, daily, profiles, as_of, config, adjustment):
                 rearm_on = _audit_follow_up(edge, daily, config)
                 if rearm_on is None:
                     return edge
+                rearm_includes_posting = driver == "amount"
             scheduled = profile.expected_date(date, interval) if skipped else next_expected
             catch_up = next_is_regular
     return None
