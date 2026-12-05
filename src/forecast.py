@@ -272,6 +272,19 @@ def cash_optimization() -> dict:
         f"Forecast minimums stayed above the buffer in {folds_above_buffer} of {n_folds} development folds."
         if n_folds else "No usable backtest was available to estimate the share of folds above the buffer."
     )
+    if total_investable > 0:
+        capacity_fact = (
+            f"With a £{buffer:,.2f} buffer, the forecast supports investing £{total_investable:,.2f} "
+            "over the selected terms."
+        )
+    else:
+        if current_balance <= buffer:
+            limiting_balance = f"the current balance of £{current_balance:,.2f}"
+        else:
+            shortest = ladder[-1]
+            limiting_balance = f"the {shortest['horizon_days']}-day forecast minimum of £{shortest['min_balance']:,.2f}"
+        capacity_fact = f"£0.00 is investable because {limiting_balance} does not exceed the £{buffer:,.2f} buffer."
+
     return {
         "ladder": ladder,
         "total_investable": total_investable,
@@ -295,7 +308,7 @@ def cash_optimization() -> dict:
                 "folds_above_buffer": folds_above_buffer, "n_folds": n_folds,
             },
             "explanation_facts": [
-                f"The ladder leaves a buffer of £{buffer:,.2f} and identifies £{total_investable:,.2f} as investable.",
+                capacity_fact,
                 f"At an indicative {rate:.2%} rate, the annualized gain is £{total_estimated_annual_gain:,.2f}.",
                 evidence,
             ],

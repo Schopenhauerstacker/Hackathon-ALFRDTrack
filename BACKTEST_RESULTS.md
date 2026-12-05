@@ -103,6 +103,9 @@ outflow. A delay shifts scheduled future dates without changing their amounts.
 The recurring-only forecast supports **£0.00 investable** at an indicative
 **4.50% annual rate**. The `backtest_mae_7d` buffer is **£11,046.08** (2 × the
 development-fold mean 7-day MAE of £5,523.04, calculated before rounding).
+Each rung also checks the current balance, so cash expected to arrive later
+cannot fund a placement today. Larkhall's 7-day forecast minimum is £252.56
+below the buffer, so placing nothing does not mean the buffer will be met.
 
 | Rung | Forecast minimum | First date at minimum | Additional investable | Gain over rung |
 | --- | ---: | --- | ---: | ---: |

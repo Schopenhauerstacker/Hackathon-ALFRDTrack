@@ -335,6 +335,22 @@ def test_idle_cash_uses_fallback_buffer_and_ladders_different_amounts(monkeypatc
     assert result["edge"]["probability"] == 0
 
 
+def test_idle_cash_explains_when_forecast_minimum_is_below_buffer(monkeypatch, config):
+    frame = transactions(
+        ("2026-01-01", -100, "weekly bill"), ("2026-01-08", -100, "weekly bill"),
+        ("2026-01-15", -100, "weekly bill"),
+    )
+    monkeypatch.setattr(forecast, "load_transactions", lambda: frame)
+    config["forecast"].update(start_balance=850, buffer=500)
+
+    result = forecast.cash_optimization()
+
+    assert result["total_investable"] == 0
+    assert result["edge"]["explanation_facts"][0] == (
+        "£0.00 is investable because the 7-day forecast minimum of £450.00 does not exceed the £500.00 buffer."
+    )
+
+
 def test_idle_cash_uses_monthly_outflow_if_mae_is_not_finite(monkeypatch, config):
     monkeypatch.setattr(forecast, "load_transactions", lambda: transactions(("2026-01-01", -40, "cost")))
     monkeypatch.setattr(backtest, "_recurring_backtest", lambda *_: ({"mean": {"mae_7d": float("nan")}}, [object()]))
