@@ -1,0 +1,351 @@
+import hashlib
+import json
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+
+from .data import ROOT, _normalize_counterparty, load_transactions
+
+
+CONFIG_PATH = ROOT / "config.yaml"
+FEEDBACK_PATH = ROOT / "data" / "feedback.json"
+DAY = pd.Timedelta(days=1)
+
+
+@dataclass
+class Profile:
+    source_ids: list[str]
+    median_amount: float
+    mad_amount: float
+    sigma_amount: float
+    median_interval: float
+    mad_interval: float
+    sigma_interval: float
+    usual_day: float
+    monthly: bool
+
+    def expected_date(self, previous, interval=None):
+        if self.monthly and interval is None:
+            expected = previous + pd.DateOffset(months=1)
+            return expected.replace(day=min(round(self.usual_day), expected.days_in_month))
+        return previous + (self.median_interval if interval is None else interval) * DAY
+
+
+def _mad(values, center):
+    return float(np.median(np.abs(values - center)))
+
+
+def _profile(history, cfg):
+    ids = history["ids"].sum() if not history.empty else []
+    if len(ids) < cfg["min_occurrences"] or len(history) < 2:
+        return None
+    amounts = history["amount"].to_numpy()
+    intervals = np.diff(history.index) / np.timedelta64(1, "D")
+    median_amount = float(np.median(amounts))
+    median_interval = float(np.median(intervals))
+    mad_amount = _mad(amounts, median_amount)
+    mad_interval = _mad(intervals, median_interval)
+    months = history.index.to_period("M").asi8
+    return Profile(
+        ids, median_amount, mad_amount,
+        max(cfg["mad_scale"] * mad_amount, cfg["sigma_floor_amount_pct"] * median_amount),
+        median_interval, mad_interval,
+        max(cfg["mad_scale"] * mad_interval, cfg["sigma_floor_days"]),
+        float(np.median(history.index.day)), bool(np.all(np.diff(months) == 1)),
+    )
+
+
+def _edge(kind, counterparty, stake, strength, profile, observed_ids, facts, **stats):
+    # More supporting transactions and stronger evidence independently raise confidence.
+    n = len(profile.source_ids)
+    probability = (n / (n + 1)) * (strength / (strength + 1))
+    ids = list(dict.fromkeys([*profile.source_ids, *observed_ids]))
+    identity = json.dumps([kind, counterparty, ids], separators=(",", ":"))
+    return {
+        "edge_id": hashlib.sha256(identity.encode()).hexdigest()[:20],
+        "type": kind,
+        "counterparty": counterparty,
+        "amount_at_stake": float(stake),
+        "probability": float(probability),
+        "expected_value": float(probability * stake),
+        "source_tx_ids": ids,
+        "stats": {
+            "median_amount": profile.median_amount, "mad_amount": profile.mad_amount,
+            "sigma_eff_amount": profile.sigma_amount, "median_interval": profile.median_interval,
+            "mad_interval": profile.mad_interval, "sigma_eff_days": profile.sigma_interval,
+            "usual_day_of_month": profile.usual_day, **stats,
+        },
+        "explanation_facts": facts,
+        "status": "open",
+    }
+
+
+def _duplicates(cp, payments, profiles, cfg):
+    for i, latest in enumerate(payments.itertuples(index=False)):
+        cutoff = latest.date - cfg["max_gap_days"] * DAY
+        start = payments["date"].searchsorted(cutoff, side="right")
+        for earlier in reversed(list(payments.iloc[start:i].itertuples(index=False))):
+            profile = profiles[earlier.date]
+            if profile is None or profile.median_interval <= cfg["min_median_interval_days"]:
+                continue
+            amount = abs(latest.amount)
+            relative_difference = abs(amount - abs(earlier.amount)) / abs(earlier.amount)
+            if relative_difference > cfg["amount_tolerance_pct"]:
+                continue
+            gap = int((latest.date - earlier.date).days)
+            yield _edge(
+                "duplicate", cp, amount, profile.median_interval / max(gap, 1),
+                profile, [earlier.tx_id, latest.tx_id], [
+                    f"Payments of £{abs(earlier.amount):.2f} and £{amount:.2f} posted {gap} days apart.",
+                    f"Past payments were typically {profile.median_interval:g} days apart.",
+                ], gap_days=gap, relative_amount_difference=relative_difference,
+            )
+            break
+
+
+def _price_increase(cp, date, latest, profile, cfg):
+    if profile is None:
+        return None
+    increase = latest.amount - profile.median_amount
+    increase_pct = increase / profile.median_amount
+    if increase_pct <= cfg["min_increase_pct"]:
+        return None
+    stake = increase * 365 / profile.median_interval
+    return _edge(
+        "price_increase", cp, stake, increase / profile.sigma_amount, profile, latest.ids, [
+            f"Outflow on {date.date()} was £{latest.amount:.2f}, versus a median of £{profile.median_amount:.2f}.",
+            f"At the observed cadence, the {increase_pct:.1%} increase adds £{stake:.2f} annually.",
+        ], latest_amount=float(latest.amount), increase_pct=increase_pct,
+    )
+
+
+def _client_drift(cp, daily, profiles, cfg):
+    result = None
+    cusum = 0.0
+    ids, z_history = [], []
+    for i in range(1, len(daily)):
+        date = daily.index[i]
+        if not cusum:
+            profile = profiles[date]
+            if profile is None:
+                continue
+            expected = daily.index[i - 1]
+            ids, z_history = [], []
+        expected = profile.expected_date(expected)
+        delay = (date - expected) / DAY
+        delay_z = max(0.0, delay / profile.sigma_interval)
+        previous_cusum = cusum
+        cusum = max(0.0, cusum + abs(delay_z) - cfg["cusum_delta"])
+        ids.extend(daily.iloc[i].ids)
+        z_history.append(float(delay_z))
+        if previous_cusum <= cfg["cusum_threshold"] < cusum:
+            result = _edge(
+                "client_drift", cp, profile.median_amount, cusum, profile, ids, [
+                    f"The receipt on {date.date()} arrived {delay:g} days after the baseline schedule.",
+                    f"The late-payment CUSUM reached {cusum:.2f}; the typical receipt is £{profile.median_amount:.2f}.",
+                ], delay_days=float(delay), cusum=float(cusum), z_history=z_history.copy(),
+            )
+    return result
+
+
+def _pattern_break(cp, daily, profiles, as_of, cfg, cusum_cfg, adjustment):
+    recent = deque(maxlen=cfg["watch_lookback"])
+    state = "active"
+    cusum = 0.0
+    contributing = 0
+    ids = []
+    profile = None
+    scheduled = None
+    interval = None
+
+    def observe(date, z, tx_ids, missing, previous):
+        nonlocal state, cusum, contributing
+        recent.append((float(z), missing))
+        ids.extend(tx_ids)
+        cusum = max(0.0, cusum + abs(z) - cusum_cfg["cusum_delta"])
+        if abs(z) > cusum_cfg["cusum_delta"]:
+            contributing += 1
+        elif contributing == 1 or not cusum:
+            cusum = 0.0
+            contributing = 0
+
+        deviations = sum(abs(value) > cfg["watch_z"] or absent for value, absent in recent)
+        sharp = any(abs(value) > cfg["sharp_break_z"] for value, _ in recent)
+        if deviations > 1 and (sharp or deviations >= cfg["watch_deviations"]):
+            state = "retired"
+        elif contributing > 1 and cusum > cusum_cfg["cusum_threshold"]:
+            state = "retired"
+        else:
+            state = "watch" if deviations else "active"
+        if state != "retired":
+            return None
+        evidence = (
+            f"A scheduled payment was still absent on {date.date()}." if missing
+            else f"The payment on {date.date()} deviated by {abs(z):.2f} effective standard deviations."
+        )
+        return _edge(
+            "pattern_break", cp, profile.median_amount, max(abs(z), cusum, deviations),
+            profile, ids, [
+                evidence,
+                f"The pattern retired after {deviations} recent watch deviations with CUSUM {cusum:.2f}.",
+                f"The baseline was £{profile.median_amount:.2f} every {interval or profile.median_interval:g} days.",
+            ], pattern_state=state, z_history=[value for value, _ in recent],
+            cusum=float(cusum), missing_payments=sum(absent for _, absent in recent),
+            observed_through=date.date().isoformat(), interval_override=interval,
+            interval_anchor=previous.date().isoformat(),
+        )
+
+    for i in range(1, len(daily) + 1):
+        previous = daily.index[i - 1]
+        terminal = i == len(daily)
+        date = as_of if terminal else daily.index[i]
+        next_interval = (adjustment["interval_days"] if adjustment and
+                         previous >= pd.Timestamp(adjustment["from_date"]) else None)
+        if next_interval != interval:
+            interval = next_interval
+            state, scheduled, cusum = "active", None, 0.0
+            recent.clear()
+        if state == "active" and not cusum:
+            profile = profiles[None if terminal else date]
+            ids, cusum, contributing = [], 0.0, 0
+            scheduled = None
+        if profile is None:
+            continue
+        expected = scheduled if scheduled is not None else profile.expected_date(previous, interval)
+        grace = cfg["missing_payment_sigma"] * profile.sigma_interval * DAY
+        next_expected = profile.expected_date(expected, interval)
+        # A late arrival represents one observation; only count fully skipped cycles separately.
+        while date > (expected if terminal else next_expected) + grace:
+            edge = observe(expected + grace, cfg["missing_payment_sigma"], [], True, previous)
+            if edge:
+                return edge
+            expected = next_expected
+            next_expected = profile.expected_date(expected, interval)
+        if not terminal:
+            row = daily.iloc[i]
+            time_z = (date - expected) / DAY / profile.sigma_interval
+            amount_z = (row.amount - profile.median_amount) / profile.sigma_amount
+            edge = observe(date, max((time_z, amount_z), key=abs), row.ids, False, previous)
+            if edge:
+                return edge
+            scheduled = next_expected
+    return None
+
+
+def _detect(frame, config, intervals):
+    edges = []
+    if frame.empty:
+        return edges
+    as_of = frame["date"].max()
+    cfg = config["profiling"]
+    window = cfg["rolling_window_days"] * DAY
+    detectors = config["detectors"]
+    for (cp, outflow), group in frame[frame["amount"].ne(0)].groupby(
+        ["counterparty", frame["amount"].lt(0)]
+    ):
+        group = group.sort_values(["date", "tx_id"])
+        daily = group.assign(amount=group["amount"].abs()).groupby("date").agg(
+            amount=("amount", "sum"), ids=("tx_id", list),
+        )
+        profiles = {}
+        # Compare the new posting with the rolling profile available before it arrived.
+        profile = None
+        for date in daily.index:
+            profiles[date] = profile
+            profile = _profile(daily[(daily.index >= date - window) & (daily.index <= date)], cfg)
+        profiles[None] = profile
+        found = [_pattern_break(cp, daily, profiles, as_of, config["pattern_monitor"],
+                                detectors["client_drift"], intervals.get(cp))]
+        if outflow:
+            edges.extend(_duplicates(cp, group, profiles, detectors["duplicate"]))
+            date = daily.index[-1]
+            found.append(_price_increase(cp, date, daily.iloc[-1], profiles[date],
+                                         detectors["price_increase"]))
+        else:
+            found.append(_client_drift(cp, daily, profiles, detectors["client_drift"]))
+        edges.extend(edge for edge in found if edge is not None)
+
+    if {"source_file", "source_row"} <= set(frame.columns):
+        references = frame.set_index("tx_id")[["source_file", "source_row"]].to_dict("index")
+        for edge in edges:
+            edge["stats"]["source_rows"] = [
+                {"tx_id": tx_id, "file": references[tx_id]["source_file"],
+                 "row": references[tx_id]["source_row"]}
+                for tx_id in edge["source_tx_ids"]
+            ]
+    return edges
+
+
+def _load_feedback():
+    if FEEDBACK_PATH.exists():
+        return json.loads(FEEDBACK_PATH.read_text(encoding="utf-8"))
+    return {"verdicts": {}, "exceptions": [], "intervals": {}}
+
+
+def get_edges() -> list[dict]:
+    feedback = _load_feedback()
+    config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    edges = _detect(load_transactions(), config, feedback["intervals"])
+    exceptions = {(entry["counterparty"], entry["rule"]) for entry in feedback["exceptions"]}
+    visible = []
+    for edge in edges:
+        verdict = feedback["verdicts"].get(edge["edge_id"], {}).get("verdict", "open")
+        if verdict != "dismissed" and (edge["counterparty"], edge["type"]) not in exceptions:
+            visible.append({**edge, "status": verdict})
+    return sorted(visible, key=lambda edge: (-edge["expected_value"], edge["edge_id"]))
+
+
+def apply_feedback(edge_id: str, feedback: dict) -> dict:
+    original = next((edge for edge in get_edges() if edge["edge_id"] == edge_id), None)
+    if original is None:
+        raise KeyError(edge_id)
+    stored = _load_feedback()
+    if "interval_days" in feedback:
+        interval = feedback["interval_days"]
+        if type(interval) is not int or interval <= 0:
+            raise ValueError("interval_days must be a positive integer")
+        cp = _normalize_counterparty(feedback["counterparty"])
+        anchor = original["stats"].get("interval_anchor")
+        if anchor is None or cp != original["counterparty"]:
+            transactions = load_transactions()
+            latest = transactions.loc[transactions["counterparty"].eq(cp), "date"].max()
+            if pd.isna(latest):
+                raise ValueError("unknown counterparty")
+            anchor = latest.date().isoformat()
+        stored["intervals"][cp] = {"interval_days": interval, "from_date": anchor}
+    else:
+        verdict = feedback["verdict"]
+        if verdict not in {"confirmed", "dismissed"}:
+            raise ValueError("verdict must be confirmed or dismissed")
+        stored["verdicts"][edge_id] = {"verdict": verdict, "reason": feedback["reason"]}
+        if verdict == "dismissed" and "exception" in feedback:
+            entry = feedback["exception"]
+            stored["exceptions"].append({"counterparty": _normalize_counterparty(entry["counterparty"]),
+                                         "rule": entry["rule"]})
+
+    FEEDBACK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    pending = FEEDBACK_PATH.with_suffix(".tmp")
+    pending.write_text(json.dumps(stored, indent=2) + "\n", encoding="utf-8")
+    pending.replace(FEEDBACK_PATH)
+    if "interval_days" in feedback:
+        return next((edge for edge in get_edges()
+                     if edge["type"] == original["type"] and edge["counterparty"] == original["counterparty"]),
+                    {**original, "status": "dismissed"})
+    return {**original, "status": verdict}
+
+
+def main():
+    for edge in get_edges()[:10]:
+        print(f"{edge['type']} | {edge['counterparty']} | EV £{edge['expected_value']:,.2f}"
+              f" | stake £{edge['amount_at_stake']:,.2f} | p={edge['probability']:.2f}")
+        for fact in edge["explanation_facts"]:
+            print(f"  {fact}")
+        print(f"  Source IDs: {', '.join(edge['source_tx_ids'])}")
+
+
+if __name__ == "__main__":
+    main()

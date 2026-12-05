@@ -1,0 +1,164 @@
+import json
+
+import pandas as pd
+import pytest
+import yaml
+
+from src import edges
+from src.data import BANK_LINES, _normalize_counterparty, load_transactions
+
+
+@pytest.fixture
+def dataset(monkeypatch, tmp_path):
+    path = tmp_path / "feedback.json"
+    monkeypatch.setattr(edges, "FEEDBACK_PATH", path)
+
+    def set_transactions(*series, overrides=None):
+        rows = [(cp, day, amount) for cp, payments in series for day, amount in payments]
+        frame = pd.DataFrame(rows, columns=["counterparty", "date", "amount"])
+        frame["date"] = pd.Timestamp("2026-01-01") + pd.to_timedelta(frame["date"], unit="D")
+        frame["tx_id"] = [f"tx{i}" for i in range(len(frame))]
+        frame["source_file"] = "synthetic.csv"
+        frame["source_row"] = frame.index + 2
+        monkeypatch.setattr(edges, "load_transactions", lambda: frame)
+        if overrides:
+            config = yaml.safe_load(edges.CONFIG_PATH.read_text())
+            for section, values in overrides.items():
+                config[section].update(values)
+            config_path = tmp_path / "config.yaml"
+            config_path.write_text(yaml.safe_dump(config))
+            monkeypatch.setattr(edges, "CONFIG_PATH", config_path)
+        return path
+
+    return set_transactions
+
+
+def _of_type(kind):
+    return [edge for edge in edges.get_edges() if edge["type"] == kind]
+
+
+def test_duplicate_requires_a_break_from_historical_cadence(dataset):
+    dataset(("subscription", [(day, -100) for day in (0, 28, 56, 84, 86)]),
+            ("weekly market", [(day, -45) for day in range(2, 87, 7)]),
+            overrides={"profiling": {"rolling_window_days": 84}})
+    duplicate, = _of_type("duplicate")
+    assert duplicate["counterparty"] == "subscription"
+    assert duplicate["amount_at_stake"] == 100
+    assert duplicate["stats"]["gap_days"] == 2
+    assert duplicate["source_tx_ids"][-2:] == ["tx3", "tx4"]
+    assert duplicate["stats"]["source_rows"][-1] == {"tx_id": "tx4", "file": "synthetic.csv", "row": 6}
+
+
+def test_price_increase_is_annualized(dataset):
+    dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
+    edge, = _of_type("price_increase")
+    assert edge["amount_at_stake"] == pytest.approx(20 * 365 / 7)
+    assert edge["expected_value"] == edge["amount_at_stake"] * edge["probability"]
+    assert edge["stats"]["median_amount"] == 100
+
+
+def test_slow_client_drift_uses_cusum_not_early_receipts(dataset):
+    dataset(("late", [(day, 100) for day in (0, 7, 14, 21, 29, 37, 45)]),
+            ("early", [(day, 100) for day in (0, 7, 14, 21, 27, 33, 39)]))
+    edge, = _of_type("client_drift")
+    assert edge["counterparty"] == "late"
+    assert edge["stats"]["z_history"] == [1, 2, 3]
+    assert edge["stats"]["cusum"] == 4.5
+    assert edge["amount_at_stake"] == 100
+
+
+def test_missing_payments_retire_pattern_only_after_corroboration(dataset):
+    payments = ("supplier", [(day, -100) for day in (0, 7, 14, 21)])
+    dataset(payments, ("other", [(32, 1)]))
+    assert not _of_type("pattern_break")
+    dataset(payments, ("other", [(38, 1)]))
+    edge, = _of_type("pattern_break")
+    assert edge["stats"]["missing_payments"] == 2
+    assert edge["source_tx_ids"] == ["tx0", "tx1", "tx2", "tx3"]
+
+
+def test_fixed_amount_subscription_has_nonzero_sigma_floors(dataset):
+    dataset(("subscription", [(0, -100), (7, -100), (14, -100), (21, -100), (28, -106)]))
+    edge, = _of_type("price_increase")
+    assert edge["stats"]["mad_amount"] == edge["stats"]["mad_interval"] == 0
+    assert edge["stats"]["sigma_eff_amount"] == 2
+    assert edge["stats"]["sigma_eff_days"] == 1
+    assert not _of_type("pattern_break")
+
+
+def test_isolated_sharp_outlier_does_not_retire_pattern(dataset):
+    dataset(("subscription", [(0, -100), (7, -100), (14, -100), (21, -300),
+                               (28, -100), (35, -100), (42, -100)]))
+    assert not _of_type("pattern_break")
+
+
+def test_single_early_payment_does_not_create_two_timing_outliers(dataset):
+    dataset(("subscription", [(day, -100) for day in (0, 7, 14, 21, 24, 35, 42)]))
+    assert not _of_type("pattern_break")
+
+
+def test_repeated_watch_deviations_retire_pattern(dataset):
+    dataset(("subscription", [(0, -100), (7, -100), (14, -100), (21, -105), (28, -105)]))
+    edge, = _of_type("pattern_break")
+    assert edge["stats"]["pattern_state"] == "retired"
+    assert edge["stats"]["z_history"] == [2.5, 2.5]
+
+
+def test_feedback_persists_confirmation_and_removes_dismissed_edge(dataset):
+    feedback_path = dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
+    edge, = _of_type("price_increase")
+    edge_id = edge["edge_id"]
+    assert edges.apply_feedback(edge_id, {"verdict": "confirmed", "reason": "Checked"})["status"] == "confirmed"
+    assert _of_type("price_increase")[0]["status"] == "confirmed"
+    assert edges.apply_feedback(edge_id, {"verdict": "dismissed", "reason": "Not a price change"})["status"] == "dismissed"
+    assert not _of_type("price_increase")
+    assert json.loads(feedback_path.read_text())["verdicts"][edge_id]["reason"] == "Not a price change"
+
+
+def test_feedback_exception_suppresses_future_matches_only(dataset):
+    dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
+    edge, = _of_type("price_increase")
+    edges.apply_feedback(edge["edge_id"], {"verdict": "dismissed", "reason": "Volume varies",
+                                         "exception": {"counterparty": "SUPPLIER", "rule": "price_increase"}})
+    dataset(("supplier", [(0, -100), (7, -100), (14, -100), (21, -120), (28, -125)]),
+            ("another supplier", [(0, -100), (7, -100), (14, -100), (21, -120)]))
+    assert [edge["counterparty"] for edge in _of_type("price_increase")] == ["another supplier"]
+    assert [edge["counterparty"] for edge in _of_type("pattern_break")] == ["supplier"]
+
+
+def test_interval_feedback_changes_expected_payment_date(dataset):
+    dataset(("supplier", [(day, -100) for day in (0, 7, 14, 21)]), ("other", [(38, 1)]))
+    edge, = _of_type("pattern_break")
+    edges.apply_feedback(edge["edge_id"], {"interval_days": 14, "counterparty": "supplier"})
+    assert not _of_type("pattern_break")
+
+
+def test_normalize_counterparty_strips_dates_references_and_card_suffixes():
+    assert _normalize_counterparty("CARD 1234 Cafe Supplies 29/11/2026 REF ABC-1234") == "cafe supplies"
+    assert _normalize_counterparty("Bramble & Bean Coffee Lcr-1122") == "bramble & bean coffee"
+    assert _normalize_counterparty("Market Pitch XXXX 1234") == "market pitch"
+
+
+def test_larkhall_edges_trace_exact_source_rows_and_have_no_duplicates(monkeypatch, tmp_path):
+    with BANK_LINES.open() as source:
+        rows = {tx["id"]: tx for line in source if (tx := json.loads(line))["client"] == "larkhall"}
+    frame = load_transactions()
+    assert set(frame["tx_id"]) == set(rows)
+    assert frame["counterparty"].nunique() == 51
+    assert frame["balance"].isna().all()
+    for record in frame.itertuples():
+        assert {"file": record.source_file, "row": record.source_row} == rows[record.tx_id]["source"]
+    pitch = frame[frame["counterparty"] == "brixton market pitch"]
+    assert len(pitch) == 26
+    assert pitch["amount"].eq(-45).all() and pitch["date"].diff().dropna().eq(pd.Timedelta(days=7)).all()
+
+    monkeypatch.setattr(edges, "FEEDBACK_PATH", tmp_path / "feedback.json")
+    result = edges.get_edges()
+    assert {edge["type"] for edge in result} == {"price_increase", "client_drift", "pattern_break"}
+    values = [edge["expected_value"] for edge in result]
+    assert values == sorted(values, reverse=True)
+    for edge in result:
+        assert 0 <= edge["probability"] <= 1 and 2 <= len(edge["explanation_facts"]) <= 4
+        assert edge["stats"]["source_rows"] == [
+            {"tx_id": tx_id, **rows[tx_id]["source"]} for tx_id in edge["source_tx_ids"]
+        ]
